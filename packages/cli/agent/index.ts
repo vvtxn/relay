@@ -3,6 +3,8 @@ import { VERSION } from "@vvtxn/relay/version.ts";
 import { createClient } from "./client.ts";
 import { resolveWorkspacePath, type ThemeMode } from "./config.ts";
 import { ensureApiKey, ensureAuthenticated, ensureServer, printStatus, runWeb, stopServer } from "./server.ts";
+import { runConnectCommand, runLoginCommand, runLogoutCommand } from "./auth.ts";
+import { runRemoveCommand } from "./remove.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
 import { runFontsCommand } from "./fonts.ts";
 import { runWorkspaceCommand } from "./workspace.ts";
@@ -65,6 +67,18 @@ try {
 			break;
 		case "status":
 			await printStatus();
+			break;
+		case "login":
+			await runLoginCommand(args.slice(1));
+			break;
+		case "logout":
+			await runLogoutCommand();
+			break;
+		case "connect":
+			await runConnectCommand(args.slice(1));
+			break;
+		case "remove":
+			await runRemoveCommand(args.slice(1));
 			break;
 		case "threads":
 			await runThreads(args.slice(1));

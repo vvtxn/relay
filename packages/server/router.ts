@@ -14,7 +14,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { VERSION } from "@vvtxn/relay/version.ts";
 import { causeMessage } from "@vvtxn/relay/core/effect.ts";
 import type { HealthResponse } from "@vvtxn/client/protocol.ts";
-import { handleCallback, handleLogin, handleLogout, handOffBrowserSession } from "./auth-routes.ts";
+import {
+	handleCallback,
+	handleCliHandoff,
+	handleLocalLogin,
+	handleLocalRegister,
+	handleLogin,
+	handleLogout,
+	handOffBrowserSession,
+} from "./auth-routes.ts";
 import {
 	handleCreateBox,
 	handleGetBox,
@@ -101,6 +109,8 @@ function health(services: ServerServices): HttpServerResponse.HttpServerResponse
 		status: "ok",
 		version: VERSION,
 		flavor: services.config.flavor,
+		authMethods: services.config.authMethods,
+		localSignup: services.config.localSignup,
 	} satisfies HealthResponse);
 }
 
@@ -138,7 +148,7 @@ function canonicalLoopbackRedirect(
 	request: HttpServerRequest.HttpServerRequest,
 ): HttpServerResponse.HttpServerResponse | null {
 	const { config } = services;
-	if (config.authMode !== "github") return null;
+	if (!config.authMethods.includes("github")) return null;
 	if (request.method !== "GET" && request.method !== "HEAD") return null;
 
 	const url = requestUrl(request);
@@ -176,10 +186,15 @@ function authenticated(services: ServerServices, build: (services: RequestServic
 		services,
 		Effect.gen(function* () {
 			const request = yield* HttpServerRequest.HttpServerRequest;
-			// Local auth has no token; restrict it to loopback so a DNS-rebinding
-			// page cannot drive the agent through 127.0.0.1.
-			if (services.config.authMode === "local" && !isLoopbackHost(requestUrl(request).hostname)) {
-				return error(403, "Local mode only accepts loopback requests");
+			// A loopback-bound server that offers no GitHub auth exists for this
+			// machine only; reject foreign Host headers so a DNS-rebinding page
+			// cannot drive the agent through 127.0.0.1.
+			if (
+				isLoopbackHost(services.config.hostname) &&
+				!services.config.authMethods.includes("github") &&
+				!isLoopbackHost(requestUrl(request).hostname)
+			) {
+				return error(403, "This Relay server only accepts loopback requests");
 			}
 			const user = yield* resolveRequestUser(services, request);
 			if (!user) return error(401, "Unauthorized");
@@ -281,10 +296,11 @@ export function createAppLayer(services: ServerServices) {
 				}),
 			);
 
-			// Health is always public. OAuth routes only exist in GitHub mode;
-			// local auth has no login or logout.
+			// Health is always public. Each enabled method mounts its own sign-in
+			// routes; logout is shared because it simply revokes the caller's
+			// session, whichever method issued it.
 			yield* router.add("GET", "/api/health", respond(Effect.succeed(health(services))));
-			if (services.config.authMode === "github") {
+			if (services.config.authMethods.includes("github")) {
 				yield* router.add(
 					"GET",
 					"/api/auth/login",
@@ -305,17 +321,47 @@ export function createAppLayer(services: ServerServices) {
 						),
 					),
 				);
+			}
+			if (services.config.authMethods.includes("local")) {
 				yield* router.add(
 					"POST",
-					"/api/auth/logout",
+					"/api/auth/local/login",
 					respond(
 						withCsrf(
 							services,
-							withRequest((request) => handleLogout(services, request)),
+							withRequest((request) => handleLocalLogin(services, request)),
+						),
+					),
+				);
+				yield* router.add(
+					"POST",
+					"/api/auth/local/register",
+					respond(
+						withCsrf(
+							services,
+							withRequest((request) => handleLocalRegister(services, request)),
 						),
 					),
 				);
 			}
+			yield* router.add(
+				"POST",
+				"/api/auth/logout",
+				respond(
+					withCsrf(
+						services,
+						withRequest((request) => handleLogout(services, request)),
+					),
+				),
+			);
+			// Browser → CLI handoff. Public in the route table because it resolves
+			// the caller itself and needs to redirect unauthenticated browsers to
+			// the sign-in panel instead of returning JSON 401.
+			yield* router.add(
+				"GET",
+				"/api/auth/cli",
+				respond(withRequest((request) => handleCliHandoff(services, request))),
+			);
 
 			// Account and settings
 			yield* router.add("GET", "/api/me", respond(authenticated(services, (rs) => handleMe(rs))));

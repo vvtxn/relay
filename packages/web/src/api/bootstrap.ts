@@ -1,5 +1,5 @@
 import { Effect, Result } from "effect";
-import type { ConfigResponse, MeResponse } from "@vvtxn/client/protocol.ts";
+import type { ConfigResponse, HealthResponse, MeResponse } from "@vvtxn/client/protocol.ts";
 import type { WorkspaceSummary } from "@vvtxn/relay/core/sessions/index.ts";
 import { Api, isUnauthorized, RelayError } from "@vvtxn/client/services.ts";
 import { serverLabel } from "./client.ts";
@@ -14,7 +14,7 @@ export type BootResult =
 			/** Workspace picker data, seeded so the sidebar's first render needs no fetch. */
 			workspaces: WorkspaceSummary[] | null;
 	  }
-	| { kind: "unauthenticated" };
+	| { kind: "unauthenticated"; health: HealthResponse };
 
 /**
  * Resolve the app for the current user: verify the server, load identity and
@@ -35,7 +35,9 @@ export const bootstrap: Effect.Effect<BootResult, RelayError, Api> = Effect.gen(
 
 	const me = yield* Effect.result(api.me());
 	if (Result.isFailure(me)) {
-		if (isUnauthorized(me.failure)) return { kind: "unauthenticated" };
+		// Carry the health payload so the sign-in panel can offer exactly the
+		// methods this server supports instead of hardcoding GitHub.
+		if (isUnauthorized(me.failure)) return { kind: "unauthenticated", health: health.success };
 		return yield* Effect.fail(me.failure);
 	}
 

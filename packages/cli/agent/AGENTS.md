@@ -8,8 +8,11 @@ starts (or reuses) a background server before running the TUI.
 
 ```
 agent/
-├── index.ts              # Entry: relay [-c|--workspace] | relay web | serve | stop | status | fonts | workspace
+├── index.ts              # Entry: relay [-c|--workspace] | relay web | serve | stop | status
+│                         #   | login | logout | connect | remove | fonts | workspace
 ├── server.ts             # Background-server supervisor (ensureServer/stop/status) + auth + API-key gates
+├── auth.ts               # relay login|logout|connect (browser sign-in + server target)
+├── remove.ts             # relay remove (uninstall the installed executable)
 ├── open.ts               # openBrowser(url) helper
 ├── workspace.ts          # relay workspace add|list|remove (register without the TUI)
 ├── threads.ts            # relay threads / relay attach (multi-client discovery)
@@ -104,9 +107,10 @@ Edit/write tool results arrive with a unified diff on `UIToolCall.diff` (live fr
 default command's flags), ensures a server exists (see above), then sets `RELAY_SERVER_URL` before importing
 `app.tsx`. `relay attach <id>` is
 the explicit form: it opens the session, scopes the TUI to its canonical cwd, and sets `RELAY_CLI_SESSION`. It then
-checks `/api/me` (using the token handed over by the browser session in `~/.relay/session.json`). Local mode resolves
-the local identity without a token, so this passes immediately; GitHub mode opens the web client and waits for the
-sign-in to complete (`ensureAuthenticated`).
+checks `/api/me` (using the token handed over by the browser session in `~/.relay/session.json`). Loopback local auth
+resolves the local identity without a token, so this passes immediately; otherwise the CLI opens the server's
+`/api/auth/cli` handoff URL, listens on a random loopback port, and stores the token the browser redirect delivers
+(the panel offers GitHub and/or local accounts). This works for a hosted server too, where shared cookies do not apply.
 `--workspace` is validated and registered server-side at this point; the server's
 canonical path becomes `RELAY_CLI_WORKSPACE`. It then checks `/api/settings` — if the default selection has no connected
 credential it opens the web Settings page and waits (`ensureApiKey`), so the TUI never starts in an unusable state.
@@ -218,6 +222,10 @@ pnpm relay -c        # ...resuming the most recent thread for the directory
 pnpm relay --workspace ~/Code/foo  # ...scoped to another registered directory
 pnpm relay threads                   # list threads, run phases, and box queue state
 pnpm relay threads --all             # ...across every registered workspace
+pnpm relay login                     # open the sign-in panel and wait for the handoff
+pnpm relay logout                    # revoke this CLI's session
+pnpm relay connect https://relay.example.com  # attach to a hosted server (--local resets)
+pnpm relay remove --purge            # uninstall the installed executable and its data
 pnpm relay attach <sessionId>        # open the TUI on an existing thread
 pnpm relay --session <sessionId>     # ...same, as a default-command flag
 pnpm relay --theme light             # ...with a fixed palette (auto|dark|light)

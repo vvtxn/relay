@@ -106,8 +106,9 @@ export async function startServer(): Promise<void> {
 		`Workspace roots: ${config.workspaceRoots.length > 0 ? config.workspaceRoots.join(", ") : "(any directory)"}`,
 	);
 	console.log(`Database: ${config.database.kind === "local" ? `local (${config.database.path})` : "turso"}`);
-	console.log(`Auth: ${config.authMode}`);
-	if (config.authMode === "github") {
+	const signup = config.authMethods.includes("local") && config.localSignup ? " (local sign-up open)" : "";
+	console.log(`Auth: ${config.authMethods.join(" + ")}${signup}`);
+	if (config.authMethods.includes("github")) {
 		console.log(
 			`OAuth callback: ${config.publicUrl}/api/auth/callback (must match a GitHub App callback URL exactly)`,
 		);

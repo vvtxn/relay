@@ -19,6 +19,7 @@ Terminal-based coding agent with custom TUI framework.
 │   └── web/                # Solid + Vite SPA client (@vvtxn/web)
 │       └── src/            # Effect API layer, TanStack Query/Router, components
 ├── scripts/                # Env loading and version bump scripts
+├── install.sh              # curl installer (release executable → ~/.local/bin)
 ├── pnpm-workspace.yaml     # Workspace definition
 ├── vite.config.ts          # Workspace-wide Vite+ tooling (fmt/lint/check)
 └── tsconfig.base.json      # Shared strict TypeScript options
@@ -74,6 +75,12 @@ modules stay Effect-free on purpose.
 - **Open web client**: `pnpm relay web` / `pnpm relay:local web`
 - **List/attach threads**: `pnpm relay threads [--all]` and `pnpm relay attach <sessionId>`; one background server
   can serve several CLI processes, and runs continue after a CLI exits
+- **Sign in / out**: `pnpm relay login` opens the sign-in panel (GitHub and/or local accounts) and waits for the
+  handoff; `pnpm relay logout` revokes this CLI's session
+- **Connect to a hosted server**: `pnpm relay connect <url>` writes `serverUrl` to `~/.relay/config.json`; `--local`
+  resets to the built-in local origin
+- **Uninstall the installed executable**: `relay remove [--purge]` (stops servers, removes the binary + assets; keeps
+  `~/.relay` unless `--purge`)
 - **Stop/status the background server**: `pnpm relay stop|status` / `pnpm relay:local stop|status` (mode-specific
   state files)
 - **Manage workspaces**: `pnpm relay workspace add|list|remove [path]` or `pnpm relay:local workspace …`
@@ -117,8 +124,9 @@ syntax that requires transformation. The CLI and the single-executable entry are
 Relay has one gitignored `.env`; process env wins. `scripts/run-env.ts` reads `.env` from the working directory, the
 current worktree root, then the main worktree root, so linked worktrees pick up the main checkout's secrets.
 
-- `pnpm relay` — cloud (Turso + GitHub); requires those keys in `.env`.
-- `pnpm relay:local` — local (SQLite + local auth); ignores Turso/GitHub.
+- `pnpm relay` — cloud backend (Turso); needs `TURSO_DB_URL`/`TURSO_DB_TOKEN`. GitHub sign-in is enabled by
+  `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET`.
+- `pnpm relay:local` — local backend (SQLite); ignores Turso/GitHub credentials and auto-authenticates loopback.
 - `.env.example` — template for every key.
 
 There are no development/production env files and no `RELAY_ENV` mode.

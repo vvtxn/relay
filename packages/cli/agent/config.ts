@@ -21,8 +21,11 @@ export interface RelayConfig {
 	theme: ThemeMode;
 }
 
+/** The built-in local server origin. */
+export const DEFAULT_SERVER_URL = "http://127.0.0.1:7433";
+
 const defaults: RelayConfig = {
-	serverUrl: "http://127.0.0.1:7433",
+	serverUrl: DEFAULT_SERVER_URL,
 	theme: "auto",
 };
 
@@ -54,6 +57,19 @@ export const config: RelayConfig = { ...defaults, ...loadUserConfig() };
 /** Environment overrides the config file. */
 export function resolveServerUrl(): string {
 	return process.env.RELAY_SERVER_URL ?? config.serverUrl;
+}
+
+/**
+ * Persist a server origin to `~/.relay/config.json` and update the in-memory
+ * config, so `relay connect` takes effect on the next command in this process
+ * and every command afterwards.
+ */
+export function saveServerUrl(serverUrl: string): void {
+	const path = join(relayDir(), "config.json");
+	const next: RelayConfig = { ...config, serverUrl };
+	mkdirSync(relayDir(), { recursive: true });
+	writeFileSync(path, JSON.stringify(next, null, "\t") + "\n");
+	config.serverUrl = serverUrl;
 }
 
 /** Expand `~` and resolve a user-supplied directory to an absolute path. */

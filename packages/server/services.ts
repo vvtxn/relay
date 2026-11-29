@@ -10,9 +10,11 @@ import {
 	createSecretCipher,
 	credentialExpired,
 	DatabaseAuthSessionStore,
+	DatabaseLocalCredentialsStore,
 	DatabaseUserSettingsStore,
 	DatabaseUserStore,
 	FileUserSettingsStore,
+	LOCAL_SUBJECT,
 	loadMasterKey,
 	loadOrCreateLocalMasterKey,
 	type OAuthCredential,
@@ -41,12 +43,14 @@ export interface ServerServices {
 	config: ServerConfig;
 	db: DatabaseClient;
 	userStore: DatabaseUserStore;
+	/** Local username/password accounts (the second auth method). */
+	localCredentials: DatabaseLocalCredentialsStore;
 	userSettings: UserSettingsStore;
 	authSessions: DatabaseAuthSessionStore;
 	sessionStore: DatabaseSessionStore;
 	runs: RunManager;
 	workspaces: WorkspaceManager;
-	/** The fixed identity used by local auth; null in GitHub mode. */
+	/** The fixed identity used by loopback local auth; null without local auth. */
 	localUser: AuthenticatedUser | null;
 	boxes: BoxManager;
 }
@@ -63,6 +67,9 @@ export interface RequestServices extends ServerServices {
 export class Config extends Context.Service<Config, ServerConfig>()("relay/server/Config") {}
 export class Database extends Context.Service<Database, DatabaseClient>()("relay/server/Database") {}
 export class UserStore extends Context.Service<UserStore, DatabaseUserStore>()("relay/server/UserStore") {}
+export class LocalCredentials extends Context.Service<LocalCredentials, DatabaseLocalCredentialsStore>()(
+	"relay/server/LocalCredentials",
+) {}
 export class UserSettings extends Context.Service<UserSettings, UserSettingsStore>()("relay/server/UserSettings") {}
 export class AuthSessions extends Context.Service<AuthSessions, DatabaseAuthSessionStore>()(
 	"relay/server/AuthSessions",
@@ -107,6 +114,8 @@ export const storesLayer = Layer.effectContext(
 
 		const userStore = new DatabaseUserStore({ client: db });
 		yield* userStore.ready;
+		const localCredentials = new DatabaseLocalCredentialsStore({ client: db });
+		yield* localCredentials.ready;
 		const userSettings = yield* createUserSettingsStore(config, db);
 		yield* userSettings.ready;
 		const authSessions = new DatabaseAuthSessionStore({ client: db });
@@ -128,6 +137,7 @@ export const storesLayer = Layer.effectContext(
 
 		return Context.empty()
 			.pipe(Context.add(UserStore, userStore))
+			.pipe(Context.add(LocalCredentials, localCredentials))
 			.pipe(Context.add(UserSettings, userSettings))
 			.pipe(Context.add(AuthSessions, authSessions))
 			.pipe(Context.add(SessionStore, sessionStore));
@@ -246,7 +256,7 @@ function localIdentity(): AuthIdentity {
 	} catch {
 		// Some containers do not expose user info; the fallback is still stable.
 	}
-	return { provider: "local", subject: "local", ...(name ? { name } : {}) };
+	return { provider: "local", subject: LOCAL_SUBJECT, ...(name ? { name } : {}) };
 }
 
 /**
@@ -290,6 +300,7 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 			const serverConfig = yield* Config;
 			const db = yield* Database;
 			const userStore = yield* UserStore;
+			const localCredentials = yield* LocalCredentials;
 			const userSettings = yield* UserSettings;
 			const authSessions = yield* AuthSessions;
 			const sessionStore = yield* SessionStore;
@@ -307,11 +318,14 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 					});
 				}
 			};
-			const localUser = serverConfig.authMode === "local" ? yield* resolveLocalUser(userStore) : null;
+			// A loopback server auto-authenticates its own machine through this
+			// seeded identity; password accounts still resolve through their token.
+			const localUser = serverConfig.authMethods.includes("local") ? yield* resolveLocalUser(userStore) : null;
 			return {
 				config: serverConfig,
 				db,
 				userStore,
+				localCredentials,
 				userSettings,
 				authSessions,
 				sessionStore,

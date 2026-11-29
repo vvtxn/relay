@@ -12,8 +12,8 @@ import type { BoxManagerConfig, BoxProfile } from "@vvtxn/box/types.ts";
 /** Product mode. Cloud is the primary deployment; local is the self-hosted desktop mode. */
 export type RelayFlavor = "local" | "cloud";
 
-/** Authentication transport. Local mode is loopback-only. */
-export type AuthMode = "local" | "github";
+/** Authentication methods. A server may offer both at once. */
+export type AuthMethod = "local" | "github";
 
 /** Backend holding per-user settings (the LLM API key). */
 export type SettingsStoreBackend = "file" | "database";
@@ -48,8 +48,10 @@ export interface ServerConfig {
 	allowCustomLlm: boolean;
 	/** Database backend and its connection details. */
 	database: DatabaseBackend;
-	/** Authentication transport. */
-	authMode: AuthMode;
+	/** Authentication methods this server offers. */
+	authMethods: AuthMethod[];
+	/** Allow visitors to create local accounts. */
+	localSignup: boolean;
 	/** GitHub App client id (empty in local mode). */
 	githubClientId: string;
 	/** GitHub App client secret (empty in local mode). */
@@ -353,21 +355,27 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 	const database = resolveDatabase(flavor, env, dataDir);
 	const publicUrl = resolvePublicUrl(env, hostname, port);
 
-	// GitHub App credentials are required in cloud mode. Local mode ignores
-	// them even if they happen to be present in the same `.env`.
+	// Authentication is a set of methods, not a single mode: a server can offer
+	// GitHub, local accounts, or both. GitHub needs the App credentials; local
+	// auth is always available on loopback (the operator's own machine) and is
+	// opt-in elsewhere, where it means username/password accounts.
 	const githubClientId = envValue(env, "GITHUB_APP_CLIENT_ID") ?? "";
 	const githubClientSecret = envValue(env, "GITHUB_APP_CLIENT_SECRET") ?? "";
 	const hasGithubCredentials = githubClientId !== "" && githubClientSecret !== "";
-	if (flavor === "cloud" && !hasGithubCredentials) {
-		throw new Error("GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET are required in cloud mode");
-	}
-
-	const authMode: AuthMode = flavor === "cloud" ? "github" : "local";
-	if (authMode === "local" && !isLoopbackHost(hostname)) {
+	const loopbackHost = isLoopbackHost(hostname);
+	const localAuthEnabled = booleanEnv(env.RELAY_LOCAL_AUTH, loopbackHost, "RELAY_LOCAL_AUTH");
+	const authMethods: AuthMethod[] = [];
+	if (hasGithubCredentials) authMethods.push("github");
+	if (localAuthEnabled) authMethods.push("local");
+	if (authMethods.length === 0) {
 		throw new Error(
-			"Local auth is loopback-only. Bind RELAY_HOST=127.0.0.1 or use RELAY_FLAVOR=cloud with GitHub auth",
+			"No authentication method is enabled. Configure GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET, " +
+				"or set RELAY_LOCAL_AUTH=1 to accept local accounts.",
 		);
 	}
+	// Self-signup defaults to on for a loopback server (the operator's own
+	// machine) and off for a shared host, where accounts must be provisioned.
+	const localSignup = localAuthEnabled && booleanEnv(env.RELAY_LOCAL_SIGNUP, loopbackHost, "RELAY_LOCAL_SIGNUP");
 
 	const rawRoots = parseList(env.RELAY_WORKSPACE_ROOTS);
 	// Local mode allows any directory by default: the agent runs as the user on
@@ -379,17 +387,17 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		: (rawRoots.length > 0 ? rawRoots : defaultRoots).map((root) => resolve(root));
 	const allowedGithub = parseList(env.AUTH_ALLOWED_GITHUB).map((entry) => entry.toLowerCase());
 
-	// Exposing a cloud server beyond loopback requires an explicit HTTPS origin
-	// (OAuth and the session cookie both need it) and explicit allowlists.
-	if (authMode === "github" && !isLoopbackHost(hostname)) {
+	// Exposing a server beyond loopback requires an explicit HTTPS origin (OAuth
+	// and the session cookie both need it) and explicit allowlists.
+	if (!loopbackHost) {
 		if (!envValue(env, "RELAY_PUBLIC_URL")) {
 			throw new Error("RELAY_PUBLIC_URL is required when binding a non-loopback host");
 		}
 		if (!publicUrl.startsWith("https://")) {
 			throw new Error("RELAY_PUBLIC_URL must be https when binding a non-loopback host");
 		}
-		if (allowedGithub.length === 0) {
-			throw new Error("AUTH_ALLOWED_GITHUB is required when binding a non-loopback host");
+		if (authMethods.includes("github") && allowedGithub.length === 0) {
+			throw new Error("AUTH_ALLOWED_GITHUB is required when binding a non-loopback host with GitHub auth");
 		}
 		if (rawRoots.length === 0) {
 			throw new Error("RELAY_WORKSPACE_ROOTS is required when binding a non-loopback host");
@@ -439,7 +447,8 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		// an SSRF surface for shared deployments. Enable explicitly in cloud mode.
 		allowCustomLlm: booleanEnv(env.RELAY_LLM_ALLOW_CUSTOM, flavor === "local", "RELAY_LLM_ALLOW_CUSTOM"),
 		database,
-		authMode,
+		authMethods,
+		localSignup,
 		githubClientId,
 		githubClientSecret,
 		publicUrl,

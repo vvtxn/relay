@@ -23,6 +23,7 @@ core/
 ├── auth/                 # Identity + sessions
 │   ├── types.ts          # AuthIdentity, AuthenticatedUser, AuthProvider, UserStore, UserDirectory
 │   ├── github.ts         # GitHubAuthProvider (profile → identity)
+│   ├── local.ts          # LocalAuthProvider + local account credentials (scrypt)
 │   ├── db.ts             # DatabaseUserStore: provider identity → user, profile columns
 │   ├── sessions.ts       # DatabaseAuthSessionStore: opaque hashed session tokens
 │   ├── settings.ts       # UserSettingsStore contract + DatabaseUserSettingsStore (encrypted keys)
@@ -207,8 +208,10 @@ the prompt per run with its box/host context.
   thread's model switch survives a server restart. A `model_change` transcript entry records each switch; it is skipped
   when converting entries to provider messages and rendered as a system notice by clients.
 - Session ownership and workspace are explicit in `SessionScope`.
-- `authenticate()` and the auth store interfaces (`UserStore`, `UserDirectory`, `AuthSessionStore`, `UserSettingsStore`)
-  follow the same contract; `ready` is an Effect on every store.
+- `authenticate()` and the auth store interfaces (`UserStore`, `UserDirectory`, `AuthSessionStore`,
+  `LocalCredentialsStore`, `UserSettingsStore`)
+  follow the same contract; `ready` is an Effect on every store. Local account passwords are scrypt-hashed with a
+  per-account salt in `local_credentials`; `LocalAuthProvider` verifies them through a promise seam.
 - `UserSettingsStore` (auth/settings*.ts) owns the default selection plus **per-preset credentials**: API keys or
   OAuth tokens, encrypted at rest (AES-256-GCM under a master key, owner-bound AAD), local files by default, database
   optional. `getCredential(userId, preset)` is the plaintext path; status reads expose only masked hints/expiry.

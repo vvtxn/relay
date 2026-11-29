@@ -17,16 +17,18 @@
  */
 
 import { type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname } from "node:path";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 import { spawnDetached } from "@vvtxn/relay/core/command.ts";
-import type { SettingsResponse } from "@vvtxn/client/protocol.ts";
-import { readStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
+import type { AuthMethod, SettingsResponse } from "@vvtxn/client/protocol.ts";
+import { readStoredSession, writeStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
 import { serverLogPath, serverStatePath } from "@vvtxn/relay/core/server-state.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
-import { resolveWorkspacePath } from "./config.ts";
+import { config, DEFAULT_SERVER_URL, resolveWorkspacePath } from "./config.ts";
 import { openBrowser } from "./open.ts";
 
 const DEFAULT_PORT = 7433;
@@ -110,16 +112,32 @@ function clearState(): void {
 interface HealthProbe {
 	ok: boolean;
 	flavor?: string;
+	/** Advertised sign-in methods; empty for older servers (GitHub assumed). */
+	authMethods: AuthMethod[];
+	localSignup: boolean;
 }
 
 async function probeHealth(url: string): Promise<HealthProbe> {
 	try {
 		const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
-		if (!response.ok) return { ok: false };
-		const body = (await response.json()) as { status?: string; flavor?: string };
-		return { ok: body.status === "ok", ...(body.flavor ? { flavor: body.flavor } : {}) };
+		if (!response.ok) return { ok: false, authMethods: [], localSignup: false };
+		const body = (await response.json()) as {
+			status?: string;
+			flavor?: string;
+			authMethods?: unknown;
+			localSignup?: unknown;
+		};
+		const authMethods = Array.isArray(body.authMethods)
+			? body.authMethods.filter((method): method is AuthMethod => method === "github" || method === "local")
+			: [];
+		return {
+			ok: body.status === "ok",
+			...(body.flavor ? { flavor: body.flavor } : {}),
+			authMethods,
+			localSignup: body.localSignup === true,
+		};
 	} catch {
-		return { ok: false };
+		return { ok: false, authMethods: [], localSignup: false };
 	}
 }
 
@@ -303,11 +321,24 @@ async function waitForRunningServer(preferred: number, cwd: string): Promise<Ser
 	return null;
 }
 
+/** State for an explicitly attached server (no PID; the CLI never manages it). */
+function attachState(url: string, cwd: string): ServerState {
+	let port = 0;
+	try {
+		const parsed = new URL(url);
+		port = parsed.port ? Number(parsed.port) : 0;
+	} catch {
+		// A malformed URL was already rejected by the health probe.
+	}
+	return { url, port, pid: 0, startedAt: "", cwd, webUrl: url };
+}
+
 /**
- * Resolve a usable server. An explicit `RELAY_SERVER_URL` is attached to, never
- * managed. Otherwise a healthy background server is reused (from the state file
- * or discovered on the preferred port), or a new one is started detached with
- * `cwd` as its workspace.
+ * Resolve a usable server. An explicit `RELAY_SERVER_URL` (or a server saved
+ * with `relay connect`) is attached to, never managed. Otherwise a healthy
+ * background server is reused (from the state file or discovered on the
+ * preferred port), or a new one is started detached with `cwd` as its
+ * workspace.
  */
 export async function ensureServer(options: { cwd: string }): Promise<ServerState> {
 	const explicit = process.env.RELAY_SERVER_URL;
@@ -315,16 +346,22 @@ export async function ensureServer(options: { cwd: string }): Promise<ServerStat
 		const url = explicit.replace(/\/+$/, "");
 		const health = await probeHealth(url);
 		if (!health.ok) throw new Error(`Cannot reach the Relay server at ${url}.`);
-		const mismatch = flavorMismatch(health);
-		if (mismatch) throw new Error(`${mismatch} Set RELAY_SERVER_URL to the matching mode or unset it.`);
-		return {
-			url,
-			port: new URL(url).port ? Number(new URL(url).port) : 0,
-			pid: 0,
-			startedAt: "",
-			cwd: options.cwd,
-			webUrl: url,
-		};
+		// Any flavor: a local binary may point at a hosted server.
+		return attachState(url, options.cwd);
+	}
+
+	// A server saved with `relay connect` is explicit too: attach to it and never
+	// silently start a different local server.
+	const configured = config.serverUrl.replace(/\/+$/, "");
+	if (configured && configured !== DEFAULT_SERVER_URL) {
+		const health = await probeHealth(configured);
+		if (!health.ok) {
+			throw new Error(
+				`Cannot reach the Relay server at ${configured} (from ~/.relay/config.json). ` +
+					"Check the connection, or run `relay connect <url>` with a reachable server.",
+			);
+		}
+		return attachState(configured, options.cwd);
 	}
 
 	const existing = readState();
@@ -410,19 +447,111 @@ export async function ensureAuthenticated(state: ServerState): Promise<void> {
 		);
 	}
 
-	const webUrl = state.webUrl || state.url;
-	console.log(`Not signed in. Opening ${webUrl} — sign in with GitHub to continue.`);
-	openBrowser(webUrl);
+	const health = await probeHealth(state.url);
+	// Older servers do not advertise methods; GitHub was the only option then.
+	const methods: AuthMethod[] = health.authMethods.length > 0 ? health.authMethods : ["github"];
+	const how =
+		methods.includes("github") && methods.includes("local")
+			? "sign in with GitHub or a local account to continue"
+			: methods.includes("local")
+				? "sign in with a local account to continue"
+				: "sign in with GitHub to continue";
+	await signInThroughBrowser(state, how);
+}
 
-	const deadline = Date.now() + SIGN_IN_TIMEOUT_MS;
-	while (Date.now() < deadline) {
-		await new Promise((resolve) => setTimeout(resolve, 1_000));
-		if (await isAuthorized(state.url)) {
-			console.log("Signed in.");
+/**
+ * The CLI has no session until a browser sign-in. Start a one-shot loopback
+ * listener, open the server's handoff URL, and wait for the browser to redirect
+ * back with a token. The same flow works for a local or hosted server, so
+ * `relay login` and the default command can sign in without shared cookies.
+ */
+export async function signInThroughBrowser(state: ServerState, hint = "sign in to continue"): Promise<void> {
+	const webUrl = state.webUrl || state.url;
+	const handoff = await startBrowserHandoff(webUrl);
+	try {
+		console.log(`Opening ${webUrl} — ${hint}.`);
+		openBrowser(handoff.url);
+		const token = await handoff.waitForToken();
+		writeStoredSession({ serverUrl: state.url, token, createdAt: new Date().toISOString() });
+		console.log("Signed in.");
+	} finally {
+		handoff.close();
+	}
+}
+
+const SUCCESS_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Relay — signed in</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0a0a;color:#e0e0e0;
+font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}main{text-align:center;padding:2rem}
+h1{font-size:1.1rem;letter-spacing:.3em;text-transform:uppercase;color:#c0c0c0}
+p{color:#808080}</style></head><body><main><h1>Signed in</h1>
+<p>You can close this window and return to the terminal.</p></main></body></html>`;
+
+interface BrowserHandoff {
+	url: string;
+	waitForToken(): Promise<string>;
+	close(): void;
+}
+
+/** Listen on a random loopback port for the token the server redirects back. */
+async function startBrowserHandoff(webUrl: string): Promise<BrowserHandoff> {
+	// The state ties the redirect to this process: a stray local request cannot
+	// inject a token into the CLI.
+	const state = randomBytes(24).toString("base64url");
+	let resolveToken: (token: string) => void = () => {};
+	let rejectToken: (error: Error) => void = () => {};
+	let settled = false;
+	const tokenPromise = new Promise<string>((resolve, reject) => {
+		resolveToken = resolve;
+		rejectToken = reject;
+	});
+
+	const fail = (error: Error) => {
+		if (settled) return;
+		settled = true;
+		clearTimeout(timer);
+		rejectToken(error);
+	};
+
+	const server = createServer((request, response) => {
+		const url = new URL(request.url ?? "/", "http://127.0.0.1");
+		const token = url.searchParams.get("token") ?? "";
+		const received = url.searchParams.get("state") ?? "";
+		if (!token || received !== state) {
+			response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+			response.end("This sign-in link is invalid.");
 			return;
 		}
+		if (settled) return;
+		settled = true;
+		clearTimeout(timer);
+		response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+		response.end(SUCCESS_PAGE);
+		server.close();
+		resolveToken(token);
+	});
+	server.once("error", fail);
+
+	const timer = setTimeout(() => {
+		server.close();
+		fail(new Error("Sign-in timed out. Run `relay login` again when you are ready."));
+	}, SIGN_IN_TIMEOUT_MS);
+
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", () => resolve());
+	});
+	const address = server.address();
+	const port = typeof address === "object" && address ? address.port : 0;
+	if (!port) {
+		server.close();
+		throw new Error("Could not start the local sign-in listener.");
 	}
-	throw new Error(`Sign-in timed out. Open the web client, sign in, then run \`${relayCommand()}\` again.`);
+
+	const url = new URL("/api/auth/cli", webUrl);
+	url.searchParams.set("port", String(port));
+	url.searchParams.set("state", state);
+	return { url: url.toString(), waitForToken: () => tokenPromise, close: () => server.close() };
 }
 
 export type ApiKeyStatus =
@@ -532,6 +661,38 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 	while (Date.now() < deadline && (await isHealthy(state.url))) await delay(100);
 	clearState();
 	console.log("Relay server stopped.");
+}
+
+/**
+ * Stop the recorded background server for a flavor without failing when none
+ * runs. Used by `relay remove`, which tears down both modes before deleting the
+ * executable.
+ */
+export async function stopServerIfRunning(flavor: "local" | "cloud"): Promise<boolean> {
+	const previous = process.env.RELAY_FLAVOR;
+	process.env.RELAY_FLAVOR = flavor;
+	try {
+		const state = readState();
+		if (!state) return false;
+		if (!(await isHealthy(state.url))) {
+			clearState();
+			return false;
+		}
+		if (state.pid > 0) {
+			try {
+				process.kill(state.pid, "SIGTERM");
+			} catch {
+				// Already gone; clearing the state below is enough.
+			}
+			const deadline = Date.now() + STOP_TIMEOUT_MS;
+			while (Date.now() < deadline && (await isHealthy(state.url))) await delay(100);
+		}
+		clearState();
+		return true;
+	} finally {
+		if (previous === undefined) delete process.env.RELAY_FLAVOR;
+		else process.env.RELAY_FLAVOR = previous;
+	}
 }
 
 /** Print the background server's status. */

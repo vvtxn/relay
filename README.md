@@ -9,13 +9,12 @@ over the same wire protocol. Tooling (format, lint, type-check, builds) runs thr
 
 > **Note — Project Transition**
 >
-> Relay is a cloud-first, terminal-and-web coding agent. The primary deployment uses Turso for shared sessions and
-> GitHub for identity, with the bundled web app served on port 7433. A local self-hosted mode (SQLite + local auth) is
-> available for running the same runtime on your own machine.
+> Relay hosts one agent runtime for its terminal UI and web client. A server can offer **two sign-in methods at the
+> same time**: GitHub (shared/cloud identity) and local username/password accounts (self-hosted and visitor access).
+> A loopback server also auto-authenticates the machine it runs on, so `relay` on your own computer needs no sign-in.
 >
-> **No new release will be published for this work yet.** The latest GitHub Release (`v0.8.0`) predates the shared
-> database session and cloud/local split changes and still reflects the old local-only agent with filesystem session
-> storage. Run the current version from source as described below.
+> **The latest published release predates this work.** The installer downloads the Linux x64 executable from tagged
+> GitHub Releases; until the next tag, run the current version from source (see Install).
 
 ## Features
 
@@ -33,7 +32,9 @@ over the same wire protocol. Tooling (format, lint, type-check, builds) runs thr
 - **Built-in tools** — Bash, file read/write/edit, and grep for filesystem interaction
 - **Managed boxes (experimental)** — Pooled Microsandbox microVMs with durable session workspaces, live agent-driven
   resizing, pause/wake, and VM-isolated bash
-- **Shared cloud sessions** — Conversations persist in Turso behind GitHub auth; local self-hosting uses SQLite
+- **Shared sessions** — Conversations persist in Turso for multi-machine deployments or SQLite for self-hosting
+- **Two sign-in methods** — GitHub App OAuth and local username/password accounts can be enabled on the same server;
+  loopback servers auto-authenticate their own machine
 - **Agent-initiated confirmation** — The agent stops and asks before actions that leave the box or are hard to undo
 - **Inline diffs** — File write and edit operations display colored unified diffs with line numbers
 - **Markdown rendering** — Inline markdown display in the terminal
@@ -41,25 +42,43 @@ over the same wire protocol. Tooling (format, lint, type-check, builds) runs thr
 
 ## Install
 
-### From source (cloud, primary)
+### One-line install (Linux x64)
 
-Clone the repository, install dependencies, configure the single `.env`, and run the cloud build:
+```bash
+curl -fsSL https://raw.githubusercontent.com/vvtxn/relay/main/install.sh | sh
+```
+
+The installer downloads the latest release executable, verifies its SHA-256 checksum, and installs `relay` to
+`~/.local/bin` (add that directory to `PATH` when prompted). It needs `curl` and `sha256sum`.
+
+```bash
+relay               # start the local server, then the terminal UI
+relay login         # sign in through the browser (GitHub or a local account)
+relay connect <url> # point this CLI at a hosted Relay server instead
+relay remove        # uninstall (keeps ~/.relay data)
+relay remove --purge # uninstall and delete ~/.relay
+```
+
+Overrides: `RELAY_VERSION=v0.9.0` pins a tag, `RELAY_INSTALL_DIR=~/bin` changes the target directory. The installer
+builds nothing: it installs the prebuilt executable published by the release workflow.
+
+### From source (all platforms)
+
+Clone the repository and run the same commands through pnpm:
 
 ```bash
 git clone https://github.com/vvtxn/relay.git
 cd relay
 pnpm install
-cp .env.example .env
-# fill in TURSO_DB_URL / TURSO_DB_TOKEN / GITHUB_APP_*
-pnpm relay
+cp .env.example .env   # optional: cloud/GitHub credentials
+pnpm relay             # cloud backend by default
+pnpm relay:local       # local backend (SQLite)
 ```
 
-`pnpm relay` builds the bundled web app and CLI, starts the server on `127.0.0.1:7433`, and serves the SPA itself.
-Cloud mode requires Turso and a GitHub App.
+`pnpm relay` builds the bundled web app and CLI, starts (or reuses) a background server on `127.0.0.1:7433`, then runs
+the terminal UI. Both backends use the same auth system; see [Authentication](#authentication).
 
-### Single executable (local, secondary, Linux x64)
-
-The self-hosted build packages the server, TUI, web app, fonts, and libSQL runtime into one Linux x64 executable:
+### Single executable (manual, Linux x64)
 
 ```bash
 pnpm install
@@ -68,8 +87,7 @@ pnpm build:sea
 ```
 
 The executable needs no Node.js installation. It extracts its web/font/libSQL assets to `~/.relay/runtime/<version>` on
-first launch. Tagged releases attach `relay` and `relay.sha256`. Set `RELAY_FLAVOR=cloud` in `.env` to run the same
-executable against Turso and GitHub.
+first launch, and defaults to the local backend. Point it at a hosted server with `relay connect https://relay.example.com`.
 
 Server settings (`serverUrl` for the terminal client) are configured in `~/.relay/config.json`. The terminal palette
 defaults to `auto`: it is derived from the terminal's foreground, background, and ANSI colors when the terminal
@@ -97,10 +115,11 @@ Cloud mode needs the Turso and GitHub credentials in `.env`:
 
 ```bash
 cp .env.example .env
-# fill in TURSO_DB_URL / TURSO_DB_TOKEN / GITHUB_APP_*
+# fill in TURSO_DB_URL / TURSO_DB_TOKEN / GITHUB_APP_* (GitHub enables its sign-in method)
 ```
 
-Local mode needs no cloud credentials.
+Local mode needs no cloud credentials. GitHub sign-in is optional in both: the server advertises whichever methods it
+has, and the sign-in panel only shows those.
 
 ### Run
 
@@ -108,12 +127,16 @@ The CLI is the entry point: it builds the bundled web app and CLI, starts (or re
 the TUI. The server keeps running after the CLI exits, so you can hop into the browser anytime.
 
 ```bash
-pnpm relay           # cloud: Turso + GitHub, bundled SPA on 127.0.0.1:7433
-pnpm relay:local     # local: SQLite + local auth, same port
+pnpm relay           # cloud backend, bundled SPA on 127.0.0.1:7433
+pnpm relay:local     # local backend (SQLite), same port
 pnpm relay web       # open the cloud web client
 pnpm relay:local web # open the local web client
+pnpm relay login     # sign in through the browser
+pnpm relay logout    # clear this CLI's session
+pnpm relay connect https://relay.example.com  # attach to a hosted server
 pnpm relay stop      # stop the cloud background server
 pnpm relay:local stop # stop the local background server
+pnpm relay remove --purge  # uninstall and delete data (installed executable only)
 ```
 
 Local and cloud track their servers separately (`~/.relay/server-local.json` and `~/.relay/server-cloud.json`), so
@@ -124,10 +147,10 @@ The terminal and the browser use the same font. The browser loads it automatical
 `pnpm relay fonts install` and select the printed family in your terminal settings. `pnpm relay fonts status` reports
 whether it is installed.
 
-The GitHub login runs on the server origin (`127.0.0.1:7433`); there is no separate dev server. Opening the web app
-through another loopback host such as `localhost` redirects to that origin, so the OAuth cookies stay on the host
-GitHub redirects back to. After the first `pnpm relay`, the server hands the CLI session token over locally, so the
-terminal and browser act as the same user. Sign out only affects the current client.
+Sign-in happens on the server origin (`127.0.0.1:7433`); there is no separate dev server. Opening the web app through
+another loopback host such as `localhost` redirects to that origin, so OAuth cookies stay on the host GitHub redirects
+back to. A loopback server hands the CLI session token over locally, so the terminal and browser act as the same user.
+Sign out only affects the current client.
 
 Lower-level tasks remain for running a server in the foreground:
 
@@ -138,18 +161,35 @@ pnpm relay:local serve   # foreground local server
 
 Both entry points build the bundled web app + CLI for `relay`, `web`, and `serve`, then run the same subcommands.
 Use `pnpm relay <command>` for cloud mode and `pnpm relay:local <command>` for local mode:
-`web`, `serve`, `stop`, `status`, `fonts`, `workspace`, and `version`.
+`web`, `serve`, `stop`, `status`, `login`, `logout`, `connect`, `fonts`, `workspace`, and `version`.
 
 ## Authentication
 
-Relay has two flavors:
+A server offers one or both sign-in methods, decided at startup:
 
-- **Cloud (primary)** — GitHub App OAuth. Callers receive an opaque `relay_cloud_session` cookie (browser) or a bearer
-  session token handed over locally (CLI). Each GitHub account gets its own user, sessions, and workspaces.
-- **Local (secondary)** — SQLite and a fixed loopback identity. No login, no auth cookie. The authenticated wrapper
-  rejects non-loopback `Host` headers (DNS-rebinding guard).
+- **GitHub** — enabled whenever `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` are set. The browser completes a
+  GitHub App code + PKCE flow; the server issues an opaque session token (hashed at rest). Each account gets its own
+  sessions, workspaces, boxes, and settings.
+- **Local accounts** — username/password accounts in the same database. Enabled automatically on a loopback server and
+  on a shared host with `RELAY_LOCAL_AUTH=1`. Passwords are hashed with scrypt and never stored in plaintext.
+  Visitors can create an account from the sign-in panel when `RELAY_LOCAL_SIGNUP=1` (default: on for loopback, off for
+  a shared host).
 
-The rest of this section describes the cloud/GitHub deployment.
+Both methods mint the same session token, so the CLI, the web client, and the agent behave identically. The sign-in
+panel offers exactly what the server advertises through `GET /api/health`, and the CLI's `relay login` opens it and
+waits for the handoff. The handoff uses a one-time redirect to a loopback listener the CLI owns, so it works against a
+hosted server as well as `127.0.0.1`.
+
+A loopback server also auto-authenticates its own machine as the seeded `local` user without a login, so
+`pnpm relay:local` works immediately. Tokenless requests from another host are rejected (DNS-rebinding guard); a
+remote visitor must sign in with GitHub or a local account.
+
+### Backends
+
+- **Local backend** (`RELAY_FLAVOR=local`, `pnpm relay:local`, and the installed executable's default) — SQLite at
+  `~/.relay/relay.db`; no cloud credentials required.
+- **Cloud backend** (`RELAY_FLAVOR=cloud`, `pnpm relay`) — Turso for shared sessions across machines; typically deployed
+  with GitHub sign-in.
 
 ### GitHub App setup
 
@@ -171,22 +211,23 @@ The rest of this section describes the cloud/GitHub deployment.
 
    `AUTH_SESSION_TTL_DAYS` defaults to 30.
 
-3. Start cloud mode with `pnpm relay` (or `pnpm relay serve` for a foreground server) and sign in with two accounts to
-   verify isolation.
-
-The CLI authenticates with the bearer session token a loopback browser session hands over in `~/.relay/session.json`, so
-the terminal and the browser act as the same user without extra configuration.
+3. Start the server and sign in with two accounts to verify isolation.
 
 ### Hardening
 
 These are user-specific, so put them in the gitignored `.env` file. When the server binds a non-loopback `RELAY_HOST`,
-**it refuses to start unless all three are set**; on loopback they are optional.
+**it refuses to start unless the public URL and workspace roots are set**, and GitHub auth additionally requires an
+allowlist. On loopback they are optional.
 
 - `RELAY_PUBLIC_URL` — the HTTPS origin GitHub redirects back to (must match the GitHub App callback URL).
 - `AUTH_ALLOWED_GITHUB` — comma-separated GitHub logins or numeric ids allowed to sign in (empty = any GitHub account).
+  Required when binding a non-loopback host with GitHub auth.
 - `RELAY_WORKSPACE_ROOTS` — comma-separated absolute directories a session workspace may use. Local auth allows any
-  directory by default; GitHub/shared mode defaults to the server user's home directory. Set it to `*` to allow any
-  directory (or list one or more roots). Cannot be `*` when binding a non-loopback host with GitHub auth.
+  directory by default; shared mode defaults to the server user's home directory. Set it to `*` to allow any
+  directory (or list one or more roots). Cannot be `*` when binding a non-loopback host.
+- `RELAY_LOCAL_AUTH=1` — accept local accounts on a non-loopback host. Without GitHub credentials the server then relies
+  on local accounts alone.
+- `RELAY_LOCAL_SIGNUP=1` — let visitors create local accounts (off by default on a shared host).
 
 A workspace path is validated when it is created or registered: it must be an absolute, existing directory, and its
 canonical (symlink-resolved) path must sit within an allowed root.
@@ -253,8 +294,8 @@ An HTTP + SSE server built on `effect/http` and `@effect/platform-node`:
   unrestricted inside the VM and edit a durable session workspace, while host mode is explicitly unsandboxed
 - **Sessions** — create/open/list against Turso (cloud, primary) or local SQLite (self-hosted); per-session workspace
   cwd (file tools are confined to it)
-- **Auth** — GitHub App OAuth in cloud mode, or a fixed loopback identity in local mode, with per-request identity
-  resolution, opaque hashed sessions, and an optional GitHub allowlist
+- **Auth** — GitHub App OAuth and/or local username/password accounts on one server, with per-request identity
+  resolution, opaque hashed sessions, an optional GitHub allowlist, and loopback auto-auth for the operator's machine
 - **Static serving** — serves the bundled web app by default; `RELAY_STATIC_DIR` overrides its location
 
 ### `packages/box/` — Managed Microsandbox VMs
@@ -342,8 +383,8 @@ The agent loop is an async generator (`run()`) that streams `AgentEvent`s:
 | `grep`          | Grep         | Search files with regex patterns |
 
 **Authentication** — Provider identities are resolved to internal user IDs before they reach application storage. GitHub
-profiles are mapped through `GitHubAuthProvider` on first sign-in; every request then resolves the session token to that
-user.
+profiles map through `GitHubAuthProvider`; local accounts verify scrypt-hashed credentials through
+`LocalAuthProvider`. Every request then resolves the same session token to its user.
 
 **Session persistence** — Cloud mode stores conversations in Turso behind GitHub auth. Local mode uses
 `~/.relay/relay.db` and needs no cloud credentials. Both are shared by the terminal and web clients.
@@ -427,7 +468,8 @@ A SolidJS single-page app served by the server (bundled `packages/web/dist`, or 
   are flagged as `missing`. Projects can also be added from the terminal with `relay workspace add [path]`, which
   attaches to the running server without opening the TUI.
 - Shares the Graphite/Silver theme tokens with the terminal client (applied as CSS variables)
-- Auth uses GitHub App OAuth: credentialed fetches, 401 handling, and a login redirect
+- Auth offers GitHub and/or local accounts on the same server: credentialed fetches, a method chooser on the sign-in
+  panel driven by `/api/health`, and 401 handling
 
 ## Development
 
@@ -440,6 +482,10 @@ pnpm relay             # Cloud: build bundles, then start/reuse the server + ter
 pnpm relay:local       # Local self-host: SQLite + local auth
 pnpm relay web         # Open the cloud web client (server starts in the background)
 pnpm relay:local web   # Open the local web client
+pnpm relay login       # Sign in through the browser
+pnpm relay logout      # Sign out this CLI
+pnpm relay connect <url>  # Point at a hosted server; `--local` resets
+pnpm relay remove      # Uninstall the executable (installed builds only)
 pnpm relay stop        # Stop the cloud background server
 pnpm relay:local stop  # Stop the local background server
 pnpm relay status      # Show the cloud background server
@@ -461,8 +507,9 @@ project-local `vite-plus` dev dependency; run it directly as `pnpm exec vp …` 
 
 ## Releasing
 
-> **Current status:** the cloud-first and local self-host changes are not in a tagged release yet. `v0.8.0` remains the
-> latest published release and predates the shared database session changes. The steps below apply once releases resume.
+> **Current status:** the two-auth-method work is not in a tagged release yet. `v0.8.0` remains the latest published
+> release and predates it, so the one-line installer resolves to that older build. The steps below apply once releases
+> resume.
 
 Tag-based releases via GitHub Actions (`.github/workflows/release.yml`):
 

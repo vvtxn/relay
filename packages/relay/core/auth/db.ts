@@ -27,7 +27,7 @@ const MIGRATIONS = ["ALTER TABLE users ADD COLUMN display_name TEXT", "ALTER TAB
 type QueryArgs = (string | null)[];
 type Result = { rows: Record<string, unknown>[] };
 
-function isConstraintViolation(error: unknown): boolean {
+export function isConstraintViolation(error: unknown): boolean {
 	if (!(error instanceof Error)) return false;
 	const code = "code" in error && typeof error.code === "string" ? error.code : "";
 	return code.startsWith("SQLITE_CONSTRAINT") || /constraint failed/i.test(error.message);

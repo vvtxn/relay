@@ -139,21 +139,28 @@ the cwd before every run.
 
 ### Auth
 
-Two transports:
+A server offers one or both sign-in methods; `ServerConfig.authMethods` lists them and `/api/health` advertises them.
 
-- **Local (secondary)** — the server seeds a stable `local` identity through the user store and every loopback request
-  resolves to it without a token. The authenticated wrapper rejects non-loopback `Host` headers (DNS-rebinding guard)
-  and does not mount OAuth routes. Cloud/GitHub mode uses the separate `relay_cloud_session` cookie.
+- **Local accounts** — username/password accounts stored in `local_credentials` (scrypt hashes + per-account salt) and
+  mapped through the normal user store. Enabled automatically on a loopback server and on a shared host with
+  `RELAY_LOCAL_AUTH=1`; self-signup is `RELAY_LOCAL_SIGNUP` (default on for loopback, off elsewhere). Routes:
+  `POST /api/auth/local/login` and `POST /api/auth/local/register`.
+- **Loopback auto-auth** — the server seeds a stable `local` identity through the user store; a tokenless request whose
+  `Host` is loopback resolves to it without a login. A token always wins, so a signed-in local account applies even on
+  the operator's machine. A loopback-bound server with no GitHub method rejects non-loopback `Host` headers
+  (DNS-rebinding guard).
 - **GitHub** — the browser completes a **GitHub App** code + PKCE flow; the server maps the profile through
-  `GitHubAuthProvider` → `DatabaseUserStore` and issues an opaque session token (hashed at rest in `auth_sessions`).
-  Non-browser clients send `Authorization: Bearer <token>` (the CLI reads the token handed over to
-  `~/.relay/session.json`: a loopback login writes it, and so does any cookie-authenticated request while it is
-  missing or stale). Credentials are required in this mode. Browser requests that arrive through a loopback alias
-  other than the one in `RELAY_PUBLIC_URL` (for example `localhost` instead of `127.0.0.1`) are redirected to the
-  public origin before OAuth starts: the handshake cookies are host-only, while GitHub redirects to the configured
-  callback origin.
+  `GitHubAuthProvider` → `DatabaseUserStore`. Enabled whenever the App credentials are set, in either backend.
+- **Sessions** — both methods mint the same opaque `relay_cloud_session` token (hashed at rest in `auth_sessions`).
+  Non-browser clients send `Authorization: Bearer <token>`. `GET /api/auth/cli?port&state` is the browser → CLI
+  handoff: it resolves the caller (redirecting unauthenticated browsers to `/?returnTo=…`), mints a token, and
+  redirects to the CLI's loopback listener. Loopback servers also write `~/.relay/session.json` directly on login.
+  Browser requests that arrive through a loopback alias other than the one in `RELAY_PUBLIC_URL` (for example
+  `localhost` instead of `127.0.0.1`) are redirected to the public origin before OAuth starts: the handshake cookies
+  are host-only, while GitHub redirects to the configured callback origin.
 
-`createServices()` returns long-lived services with `localUser` resolved in local mode (null in GitHub mode).
+`createServices()` returns long-lived services with `localUser` resolved when local auth is enabled (null otherwise) and
+`localCredentials` for the account store.
 `handleRequest` resolves the caller per request (`resolveRequestUser` in `identity.ts`) and passes
 `RequestServices = ServerServices & { user }` to handlers. `/api/health` and `/api/auth/*` are public; every other
 `/api/*` route returns 401 when unauthenticated.
@@ -215,9 +222,12 @@ starting": it adopts a healthy winner, otherwise it reports the bind error. The 
 
 | Endpoint                     | Method | Purpose                                               |
 | ---------------------------- | ------ | ----------------------------------------------------- |
-| `/api/health`                | GET    | Liveness + version + local/cloud flavor               |
+| `/api/health`                | GET    | Liveness + version + flavor + advertised auth methods  |
 | `/api/auth/login`            | GET    | Begin GitHub OAuth (redirect)                         |
 | `/api/auth/callback`         | GET    | GitHub OAuth callback                                 |
+| `/api/auth/local/login`      | POST   | Local username/password sign-in                       |
+| `/api/auth/local/register`   | POST   | Create a local account (when sign-up is enabled)      |
+| `/api/auth/cli`              | GET    | Browser → CLI handoff; redirects a session to the CLI's loopback listener |
 | `/api/auth/logout`           | POST   | Revoke the session + clear the cookie                 |
 | `/api/me`                    | GET    | Authenticated user                                    |
 | `/api/config`                | GET    | Effective model + context window for the caller       |
@@ -263,15 +273,18 @@ summary when boxes are enabled.
   `https://api.anthropic.com/v1` (OpenAI keeps `https://openrouter.ai/api/v1`). These are the "Server default"
   selection; users can override provider/model in Settings.
 - `RELAY_LLM_ALLOW_CUSTOM=1` enables user-supplied base URLs outside local mode (SSRF surface; local defaults to on).
-- Flavor: `RELAY_FLAVOR=cloud|local` (default cloud; set by the package scripts). Cloud implies Turso + GitHub;
-  local implies SQLite + local auth.
-- Cloud required: `TURSO_DB_URL`, `TURSO_DB_TOKEN`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`. Local mode
-  ignores them.
+- Flavor: `RELAY_FLAVOR=cloud|local` (default cloud; set by the package scripts). Cloud selects the Turso backend;
+  local selects SQLite. Both can offer GitHub and local-account sign-in.
+- GitHub auth: enabled by `GITHUB_APP_CLIENT_ID` + `GITHUB_APP_CLIENT_SECRET` (required for a non-loopback host that
+  offers GitHub sign-in). `TURSO_DB_URL` + `TURSO_DB_TOKEN` are required by the cloud backend.
+- Local auth: always available on loopback; `RELAY_LOCAL_AUTH=1` enables local accounts on a non-loopback host, and
+  `RELAY_LOCAL_SIGNUP=1` lets visitors create them (default on for loopback, off elsewhere).
 - Local: `RELAY_DB_PATH` (default `RELAY_DATA_DIR/relay.db`).
 - `RELAY_PUBLIC_URL` (OAuth callback base), `AUTH_SESSION_TTL_DAYS` (default 30)
 - Hardening: `RELAY_PUBLIC_URL` (HTTPS), `AUTH_ALLOWED_GITHUB`, and `RELAY_WORKSPACE_ROOTS`; local allows any
-  directory, cloud defaults to the server user's home, `*` allows any directory. All three are required for a
-  non-loopback cloud host, and `*` is rejected.
+  directory, cloud defaults to the server user's home, `*` allows any directory. The public URL and workspace roots
+  are required for a non-loopback host, and `*` is rejected; a non-loopback host with GitHub auth also requires
+  `AUTH_ALLOWED_GITHUB`.
 - `RELAY_PORT` (default 7433), `RELAY_HOST` (default 127.0.0.1), `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`
 - `RELAY_MAX_SESSIONS_PER_WORKSPACE`: persisted sessions kept per owner/workspace; `0` = unlimited (local default),
   cloud default is 10

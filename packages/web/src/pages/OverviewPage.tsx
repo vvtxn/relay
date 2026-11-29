@@ -12,7 +12,7 @@ import { sessionsQuery, settingsQuery, workspacesQuery } from "#/api/queries.ts"
 import { runtime } from "#/api/runtime.ts";
 import { readStoredSessionId } from "#/api/storage.ts";
 import { addWorkspace } from "#/api/workspaces.ts";
-import { beginLogin } from "#/auth/auth.ts";
+import { readReturnTo } from "#/auth/auth.ts";
 import { AppShell } from "#/components/AppShell.tsx";
 import { BootError, BootScreen, LoginScreen } from "#/components/BootScreen.tsx";
 import { ModelSelector } from "#/components/ModelSelector.tsx";
@@ -56,11 +56,18 @@ function activityValue(workspace: WorkspaceSummary): number {
  * opens a session by itself.
  */
 export function OverviewPage() {
-	const [result] = createResource(() => runtime.runPromise(bootstrap));
+	const [result, { refetch }] = createResource(() => runtime.runPromise(bootstrap));
 
 	createEffect(() => {
 		const boot = result();
 		if (!boot || boot.kind !== "ready") return;
+		// An already-signed-in browser that arrived through the CLI handoff still
+		// needs to visit the return target so the server delivers a token.
+		const returnTo = readReturnTo();
+		if (returnTo) {
+			globalThis.location.assign(returnTo);
+			return;
+		}
 		// Seed the layout caches so the first render of the shell needs no fetches.
 		queryClient.setQueryData(queryKeys.me, boot.me);
 		queryClient.setQueryData(queryKeys.config, boot.config);
@@ -82,14 +89,25 @@ export function OverviewPage() {
 		return boot && boot.kind === "ready" ? boot : undefined;
 	});
 
+	const unauthenticated = createMemo(() => {
+		const boot = result();
+		return boot && boot.kind === "unauthenticated" ? boot : undefined;
+	});
+
 	return (
 		<Switch>
 			<Match when={result.loading}>
 				<BootScreen />
 			</Match>
 			<Match when={result.error}>{(error) => <BootError message={toMessage(error())} />}</Match>
-			<Match when={result()?.kind === "unauthenticated"}>
-				<LoginScreen onLogin={beginLogin} />
+			<Match when={unauthenticated()}>
+				{(boot) => (
+					<LoginScreen
+						methods={boot().health.authMethods ?? ["github"]}
+						localSignup={boot().health.localSignup ?? false}
+						onAuthenticated={() => void refetch()}
+					/>
+				)}
 			</Match>
 			<Match when={ready()}>{(boot) => <OverviewContent boot={boot()} />}</Match>
 		</Switch>

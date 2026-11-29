@@ -114,14 +114,18 @@ config + the default workspace + the workspace picker in parallel. It never crea
 runs it via `createResource`, seeds the Query cache, and renders the root overview; an unauthenticated result renders
 `LoginScreen`.
 
-### Auth (GitHub OAuth)
+### Auth (GitHub + local accounts)
 
 `api/client.ts` sends `credentials: "include"` on every request so the session cookie flows automatically. `bootstrap`
-treats a 401 as a first-class `{ kind: "unauthenticated" }` outcome; `OverviewPage` renders `LoginScreen`, a "Continue
-with GitHub" button linking to `/api/auth/login`. The session route's loader redirects to `/` for a missing, foreign, or
-unauthorized session (the page keeps a redirect effect as a backstop). `auth/auth.ts` centralizes the login/logout URLs
-(`VITE_RELAY_LOGIN_URL` / `VITE_RELAY_LOGOUT_URL`, defaulting to `/api/auth/*`). `MeResponse.avatarUrl` is shown in the
-status bar and sidebar.
+treats a 401 as a first-class `{ kind: "unauthenticated", health }` outcome; `OverviewPage` renders `LoginScreen` with
+the methods advertised by `/api/health` (`authMethods`, `localSignup`). GitHub renders a "Continue with GitHub" redirect
+to `/api/auth/login`; local renders a username/password form posting to `/api/auth/local/login`, plus a "Create a local
+account" form when sign-up is enabled. After success the boot resource refetches (or the browser follows `?returnTo=`,
+which is how the CLI handoff completes). A `?returnTo=` target is validated same-origin and forwarded by the panel or,
+when already signed in, by the overview. The session route's loader redirects
+to `/` for a missing, foreign, or unauthorized session (the page keeps a redirect effect as a backstop). `auth/auth.ts`
+centralizes the login/logout URLs and the local sign-in helpers (`VITE_RELAY_LOGIN_URL` / `VITE_RELAY_LOGOUT_URL`,
+defaulting to `/api/auth/*`). `MeResponse.avatarUrl` is shown in the status bar and sidebar.
 
 ### Theming
 

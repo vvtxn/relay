@@ -86,6 +86,8 @@ export {
 	userSettingsAad,
 } from "./auth/secret.ts";
 export { GitHubAuthProvider } from "./auth/github.ts";
+export { DatabaseLocalCredentialsStore, LOCAL_SUBJECT, LocalAuthProvider } from "./auth/local.ts";
+export type { LocalAccount, LocalCredentialsStore, LocalLoginInput, NewLocalAccount } from "./auth/local.ts";
 export { DatabaseAuthSessionStore } from "./auth/sessions.ts";
 export { clearStoredSession, readStoredSession, writeStoredSession } from "./auth/session-file.ts";
 export { authenticate } from "./auth/service.ts";

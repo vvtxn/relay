@@ -222,6 +222,75 @@ body {
 	gap: 0.5rem;
 }
 
+.boot-divider {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.72rem;
+	text-transform: uppercase;
+	letter-spacing: 0.2em;
+}
+
+.boot-divider::before,
+.boot-divider::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	background: var(--relay-border, #303030);
+}
+
+.boot-form {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+	text-align: left;
+}
+
+.boot-field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	font-size: 0.78rem;
+	color: var(--relay-text-dim, #808080);
+}
+
+.boot-field input {
+	padding: 0.45rem 0.6rem;
+	color: var(--relay-text, #e0e0e0);
+	background: var(--relay-background, #0a0a0a);
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 6px;
+	font: inherit;
+}
+
+.boot-field input:focus {
+	outline: none;
+	border-color: var(--relay-accent, #d8d8d8);
+}
+
+.boot-form-error {
+	color: var(--relay-error, #b0a0a0);
+	font-size: 0.8rem;
+}
+
+.boot-link {
+	align-self: center;
+	padding: 0;
+	color: var(--relay-text-dim, #808080);
+	background: none;
+	border: none;
+	font: inherit;
+	font-size: 0.8rem;
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.boot-link:hover {
+	color: var(--relay-text, #e0e0e0);
+}
+
 .spinner {
 	width: 14px;
 	height: 14px;

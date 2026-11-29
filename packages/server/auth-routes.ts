@@ -1,20 +1,21 @@
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Result } from "effect";
 import { HttpServerResponse, type HttpServerRequest } from "effect/http";
 import {
 	authenticate,
 	clearStoredSession,
 	GitHubAuthProvider,
 	type GitHubProfile,
+	LocalAuthProvider,
 	readStoredSession,
 	writeStoredSession,
 } from "@vvtxn/relay/core/index.ts";
 import { attempt, causeMessage, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import type { StatusResponse } from "@vvtxn/client/protocol.ts";
 import type { ServerServices } from "./services.ts";
-import { error, json, requestUrl } from "./http.ts";
+import { error, json, readJsonBody, requestUrl } from "./http.ts";
 import { isSecureOrigin } from "./cookies.ts";
 import { isLoopbackHost } from "./config.ts";
-import { readBearerToken, readSessionToken, SESSION_COOKIE, sessionTtlMs } from "./identity.ts";
+import { readBearerToken, readSessionToken, resolveRequestUser, SESSION_COOKIE, sessionTtlMs } from "./identity.ts";
 import { OAUTH_RETURN_COOKIE, OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE } from "./identity.ts";
 import { buildAuthorizeUrl, createPkce, createState, exchangeCode, fetchGitHubProfile } from "./github-oauth.ts";
 
@@ -28,6 +29,28 @@ function cookieOptions(services: ServerServices) {
 		secure: isSecureOrigin(services.config.publicUrl),
 		path: "/",
 	};
+}
+
+/** Attach the signed-in session cookie to a response. */
+function withSessionCookie(
+	services: ServerServices,
+	token: string,
+	response: HttpServerResponse.HttpServerResponse,
+): HttpServerResponse.HttpServerResponse {
+	return HttpServerResponse.setCookieUnsafe(response, SESSION_COOKIE, token, {
+		...cookieOptions(services),
+		maxAge: Duration.seconds(services.config.sessionTtlDays * SECONDS_PER_DAY),
+	});
+}
+
+/**
+ * Hand a session to the local CLI so it acts as the same user. Browsers and the
+ * terminal don't share cookies; this only applies when the server is on this
+ * machine. It works for every sign-in method.
+ */
+function handOffSession(services: ServerServices, token: string): void {
+	if (!isLoopbackHost(services.config.hostname)) return;
+	writeStoredSession({ serverUrl: services.config.publicUrl, token, createdAt: new Date().toISOString() });
 }
 
 /**
@@ -115,18 +138,10 @@ export function handleCallback(
 		}
 		const user = yield* authenticate(new GitHubAuthProvider(), profile, services.userStore);
 		const { token } = yield* services.authSessions.create(user.id, sessionTtlMs(services));
-
-		// Hand the session to the local CLI so it acts as the same user (browsers
-		// and the terminal don't share cookies). Loopback-only.
-		if (isLoopbackHost(config.hostname)) {
-			writeStoredSession({ serverUrl: config.publicUrl, token, createdAt: new Date().toISOString() });
-		}
+		handOffSession(services, token);
 
 		let response = HttpServerResponse.redirect(returnTo);
-		response = HttpServerResponse.setCookieUnsafe(response, SESSION_COOKIE, token, {
-			...cookieOptions(services),
-			maxAge: Duration.seconds(config.sessionTtlDays * SECONDS_PER_DAY),
-		});
+		response = withSessionCookie(services, token, response);
 		response = HttpServerResponse.expireCookieUnsafe(response, OAUTH_STATE_COOKIE, cookieOptions(services));
 		response = HttpServerResponse.expireCookieUnsafe(response, OAUTH_VERIFIER_COOKIE, cookieOptions(services));
 		response = HttpServerResponse.expireCookieUnsafe(response, OAUTH_RETURN_COOKIE, cookieOptions(services));
@@ -154,6 +169,99 @@ export function handleLogout(
 }
 
 /**
+ * GET /api/auth/cli?port=<port>&state=<state> — hand a session to a CLI.
+ *
+ * The CLI listens on its own loopback port and opens this URL. When the browser
+ * is not signed in yet, it is sent to the app with `returnTo` pointing back
+ * here; the sign-in panel forwards it after a successful login. This is what
+ * makes `relay login` work against a hosted server, where the loopback-only
+ * `~/.relay/session.json` handoff cannot apply.
+ */
+export function handleCliHandoff(services: ServerServices, request: HttpServerRequest.HttpServerRequest) {
+	return Effect.gen(function* () {
+		const url = requestUrl(request);
+		const returnTo = `${url.pathname}${url.search}`;
+		const user = yield* resolveRequestUser(services, request);
+		if (!user) {
+			return HttpServerResponse.redirect(`/?returnTo=${encodeURIComponent(returnTo)}`);
+		}
+
+		const port = Number(url.searchParams.get("port"));
+		const state = url.searchParams.get("state") ?? "";
+		if (!Number.isInteger(port) || port < 1 || port > 65_535 || state.length === 0) {
+			return error(400, "Invalid CLI sign-in request");
+		}
+
+		const { token } = yield* services.authSessions.create(user.id, sessionTtlMs(services));
+		const target = new URL(`http://127.0.0.1:${port}/`);
+		target.searchParams.set("token", token);
+		target.searchParams.set("state", state);
+		return HttpServerResponse.redirect(target.toString());
+	});
+}
+
+interface LocalAuthBody {
+	username?: unknown;
+	password?: unknown;
+	name?: unknown;
+}
+
+function readLocalCredentials(body: LocalAuthBody): { username: string; password: string } | null {
+	const username = typeof body.username === "string" ? body.username.trim() : "";
+	const password = typeof body.password === "string" ? body.password : "";
+	return username.length > 0 && password.length > 0 ? { username, password } : null;
+}
+
+/** POST /api/auth/local/login — username/password sign-in with a real local account. */
+export function handleLocalLogin(services: ServerServices, request: HttpServerRequest.HttpServerRequest) {
+	return Effect.gen(function* () {
+		if (!services.config.authMethods.includes("local")) return error(404, "Local sign-in is not available");
+		const body = yield* readJsonBody<LocalAuthBody>(request);
+		const credentials = readLocalCredentials(body);
+		if (!credentials) return error(400, "Username and password are required");
+
+		const user = yield* authenticate(
+			new LocalAuthProvider(services.localCredentials),
+			credentials,
+			services.userStore,
+		).pipe(Effect.catchCause(() => Effect.succeed(null)));
+		if (!user) return error(401, "Invalid username or password");
+
+		const { token } = yield* services.authSessions.create(user.id, sessionTtlMs(services));
+		handOffSession(services, token);
+		return withSessionCookie(services, token, json({ status: "ok" } satisfies StatusResponse));
+	});
+}
+
+/** POST /api/auth/local/register — create a local account when sign-up is enabled. */
+export function handleLocalRegister(services: ServerServices, request: HttpServerRequest.HttpServerRequest) {
+	return Effect.gen(function* () {
+		if (!services.config.authMethods.includes("local")) return error(404, "Local sign-in is not available");
+		if (!services.config.localSignup) return error(403, "Local account sign-up is disabled");
+
+		const body = yield* readJsonBody<LocalAuthBody>(request);
+		const credentials = readLocalCredentials(body);
+		if (!credentials) return error(400, "Username and password are required");
+		const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : undefined;
+
+		const created = yield* Effect.result(
+			services.localCredentials.create({ ...credentials, ...(name ? { name } : {}) }),
+		);
+		if (Result.isFailure(created)) return error(400, created.failure.message);
+
+		const account = created.success;
+		const user = yield* services.userStore.resolve({
+			provider: "local",
+			subject: account.username,
+			...(account.name ? { name: account.name } : {}),
+		});
+		const { token } = yield* services.authSessions.create(user.id, sessionTtlMs(services));
+		handOffSession(services, token);
+		return withSessionCookie(services, token, json({ status: "ok" } satisfies StatusResponse));
+	});
+}
+
+/**
  * Hand a signed-in browser's session to the CLI. The callback writes the handoff
  * only at login, so a browser that was already signed in left the terminal
  * unauthorized. This runs on cookie-authenticated requests and replaces the
@@ -166,7 +274,7 @@ export function handOffBrowserSession(
 ): Effect.Effect<void, StoreError> {
 	return Effect.gen(function* () {
 		const token = request.cookies[SESSION_COOKIE];
-		if (services.config.authMode !== "github" || !token || readBearerToken(request)) return;
+		if (!token || readBearerToken(request)) return;
 		if (!isLoopbackHost(services.config.hostname)) return;
 		const stored = readStoredSession();
 		if (stored?.token === token) return;

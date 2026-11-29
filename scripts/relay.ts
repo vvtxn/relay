@@ -21,7 +21,21 @@ import { fileURLToPath } from "node:url";
  * (`attach`, and the default TUI command) which must run from the bundle.
  */
 
-const SOURCE_COMMANDS = new Set(["serve", "web", "stop", "status", "fonts", "workspace", "threads", "version"]);
+const SOURCE_COMMANDS = new Set([
+	"serve",
+	"web",
+	"stop",
+	"status",
+	"login",
+	"logout",
+	"connect",
+	"remove",
+	"fonts",
+	"workspace",
+	"box",
+	"threads",
+	"version",
+]);
 const VERSION_COMMANDS = new Set(["version", "--version", "-v"]);
 
 const root = fileURLToPath(new URL("..", import.meta.url));
