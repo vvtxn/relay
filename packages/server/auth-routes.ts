@@ -1,5 +1,5 @@
-import { Duration, Effect, Result } from "effect";
-import { HttpServerResponse, type HttpServerRequest } from "effect/http";
+import { Duration, Effect, Option, Result } from "effect";
+import { Headers as HttpHeaders, HttpServerResponse, type HttpServerRequest } from "effect/http";
 import {
 	authenticate,
 	clearStoredSession,
@@ -179,6 +179,13 @@ export function handleLogout(
  */
 export function handleCliHandoff(services: ServerServices, request: HttpServerRequest.HttpServerRequest) {
 	return Effect.gen(function* () {
+		// A handoff is a browser navigation, not an API call. Reject one that a
+		// different site initiated so a hostile page cannot drive a signed-in
+		// browser into minting a CLI session. Browsers that omit the header (and
+		// non-browser clients) are unaffected, mirroring the Origin-based CSRF guard.
+		const site = Option.getOrUndefined(HttpHeaders.get(request.headers, "sec-fetch-site"));
+		if (site === "cross-site") return error(403, "Cross-site sign-in handoff rejected");
+
 		const url = requestUrl(request);
 		const returnTo = `${url.pathname}${url.search}`;
 		const user = yield* resolveRequestUser(services, request);
@@ -220,14 +227,21 @@ export function handleLocalLogin(services: ServerServices, request: HttpServerRe
 		const credentials = readLocalCredentials(body);
 		if (!credentials) return error(400, "Username and password are required");
 
-		const user = yield* authenticate(
-			new LocalAuthProvider(services.localCredentials),
-			credentials,
-			services.userStore,
-		).pipe(Effect.catchCause(() => Effect.succeed(null)));
-		if (!user) return error(401, "Invalid username or password");
+		const user = yield* Effect.result(
+			authenticate(new LocalAuthProvider(services.localCredentials), credentials, services.userStore),
+		);
+		if (Result.isFailure(user)) {
+			// Wrong credentials are a normal 401. A storage failure is not a
+			// credential problem; surface it as a server error and log the cause
+			// instead of telling the user their password is wrong.
+			if (user.failure.message === "Invalid username or password") {
+				return error(401, "Invalid username or password");
+			}
+			console.error("relay auth: local sign-in failed:", user.failure.message);
+			return error(500, "Could not sign in right now");
+		}
 
-		const { token } = yield* services.authSessions.create(user.id, sessionTtlMs(services));
+		const { token } = yield* services.authSessions.create(user.success.id, sessionTtlMs(services));
 		handOffSession(services, token);
 		return withSessionCookie(services, token, json({ status: "ok" } satisfies StatusResponse));
 	});

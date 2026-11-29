@@ -1,4 +1,5 @@
 import { createSignal, Show } from "solid-js";
+import type { AuthMethod } from "@vvtxn/client/protocol.ts";
 import { beginLogin, readReturnTo, registerLocal, signInLocal } from "#/auth/auth.ts";
 
 function BrandMark() {
@@ -55,7 +56,7 @@ export function BootError(props: { message: string; onRetry?: () => void }) {
 
 export function LoginScreen(props: {
 	/** Methods the server advertised via `/api/health`. */
-	methods: Array<"github" | "local">;
+	methods: AuthMethod[];
 	/** Whether the server accepts new local accounts. */
 	localSignup: boolean;
 	/** Called after a successful sign-in; the boot flow re-runs. */

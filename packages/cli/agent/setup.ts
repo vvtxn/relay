@@ -2,10 +2,9 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { isSea } from "node:sea";
 import { parseEnv } from "node:util";
-import type { HealthResponse } from "@vvtxn/client/protocol.ts";
 import { relayDir } from "@vvtxn/relay/core/paths.ts";
 import { DEFAULT_SERVER_URL, config } from "./config.ts";
-import { ensureServer, stopServerIfRunning } from "./server.ts";
+import { ensureServer, fetchHealth, stopServerIfRunning } from "./server.ts";
 
 /**
  * `relay setup` — choose how this installation runs.
@@ -223,16 +222,6 @@ async function promptField(field: Field, existing: string, interactive: boolean)
 	const value = answer === "" ? existing : answer;
 	if (value === "" && field.required) throw new Error(`${field.label} is required.`);
 	return value;
-}
-
-async function fetchHealth(serverUrl: string): Promise<HealthResponse | null> {
-	try {
-		const response = await fetch(`${serverUrl}/api/health`, { signal: AbortSignal.timeout(5_000) });
-		if (!response.ok) return null;
-		return (await response.json()) as HealthResponse;
-	} catch {
-		return null;
-	}
 }
 
 /** Stop both flavors' background servers; switching modes shares one port. */

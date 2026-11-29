@@ -24,7 +24,7 @@ import { dirname } from "node:path";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 import { spawnDetached } from "@vvtxn/relay/core/command.ts";
-import type { AuthMethod, SettingsResponse } from "@vvtxn/client/protocol.ts";
+import type { AuthMethod, HealthResponse, SettingsResponse } from "@vvtxn/client/protocol.ts";
 import { readStoredSession, writeStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
 import { serverLogPath, serverStatePath } from "@vvtxn/relay/core/server-state.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
@@ -117,28 +117,40 @@ interface HealthProbe {
 	localSignup: boolean;
 }
 
-async function probeHealth(url: string): Promise<HealthProbe> {
+/** Parsed `/api/health` payload, or null when the server is unreachable. */
+export async function fetchHealth(serverUrl: string, timeoutMs = 5_000): Promise<HealthResponse | null> {
 	try {
-		const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
-		if (!response.ok) return { ok: false, authMethods: [], localSignup: false };
-		const body = (await response.json()) as {
-			status?: string;
-			flavor?: string;
-			authMethods?: unknown;
-			localSignup?: unknown;
-		};
-		const authMethods = Array.isArray(body.authMethods)
-			? body.authMethods.filter((method): method is AuthMethod => method === "github" || method === "local")
-			: [];
-		return {
-			ok: body.status === "ok",
-			...(body.flavor ? { flavor: body.flavor } : {}),
-			authMethods,
-			localSignup: body.localSignup === true,
-		};
+		const response = await fetch(`${serverUrl}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
+		if (!response.ok) return null;
+		return (await response.json()) as HealthResponse;
 	} catch {
-		return { ok: false, authMethods: [], localSignup: false };
+		return null;
 	}
+}
+
+async function probeHealth(url: string): Promise<HealthProbe> {
+	const health = await fetchHealth(url, HEALTH_TIMEOUT_MS);
+	if (!health || health.status !== "ok") return { ok: false, authMethods: [], localSignup: false };
+	// Older servers predate the field; filter so a malformed payload cannot crash
+	// the caller (the UI assumes GitHub when nothing is advertised).
+	const authMethods = Array.isArray(health.authMethods)
+		? health.authMethods.filter((method): method is AuthMethod => method === "github" || method === "local")
+		: [];
+	return {
+		ok: true,
+		...(health.flavor ? { flavor: health.flavor } : {}),
+		authMethods,
+		localSignup: health.localSignup === true,
+	};
+}
+
+/** Human hint for whichever sign-in methods a server advertises. */
+export function signInHint(methods: AuthMethod[]): string {
+	// Older servers advertise nothing; GitHub was the only option then.
+	const effective: AuthMethod[] = methods.length > 0 ? methods : ["github"];
+	if (effective.includes("github") && effective.includes("local")) return "sign in with GitHub or a local account";
+	if (effective.includes("local")) return "sign in with a local account";
+	return "sign in with GitHub";
 }
 
 /**
@@ -399,11 +411,6 @@ export async function ensureServer(options: { cwd: string }): Promise<ServerStat
 	);
 }
 
-/** True when this CLI currently has valid credentials for the server. */
-export async function isAuthorized(serverUrl: string): Promise<boolean> {
-	return (await authStatus(serverUrl)).status === "authorized";
-}
-
 export type AuthStatus =
 	| { status: "authorized" }
 	/** The server answered but rejected the token (or none is stored). */
@@ -448,15 +455,7 @@ export async function ensureAuthenticated(state: ServerState): Promise<void> {
 	}
 
 	const health = await probeHealth(state.url);
-	// Older servers do not advertise methods; GitHub was the only option then.
-	const methods: AuthMethod[] = health.authMethods.length > 0 ? health.authMethods : ["github"];
-	const how =
-		methods.includes("github") && methods.includes("local")
-			? "sign in with GitHub or a local account to continue"
-			: methods.includes("local")
-				? "sign in with a local account to continue"
-				: "sign in with GitHub to continue";
-	await signInThroughBrowser(state, how);
+	await signInThroughBrowser(state, `${signInHint(health.authMethods)} to continue`);
 }
 
 /**

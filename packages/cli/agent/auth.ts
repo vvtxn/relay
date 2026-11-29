@@ -1,7 +1,6 @@
-import type { HealthResponse } from "@vvtxn/client/protocol.ts";
 import { clearStoredSession, readStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
 import { config, DEFAULT_SERVER_URL, resolveServerUrl, saveServerUrl } from "./config.ts";
-import { authStatus, ensureServer, signInThroughBrowser } from "./server.ts";
+import { authStatus, ensureServer, fetchHealth, signInHint, signInThroughBrowser } from "./server.ts";
 
 /**
  * `relay login`, `relay logout`, and `relay connect`.
@@ -23,16 +22,6 @@ function normalizeServerUrl(value: string): string {
 		throw new Error("Relay server URLs must use http or https.");
 	}
 	return parsed.toString().replace(/\/+$/, "");
-}
-
-async function fetchHealth(serverUrl: string): Promise<HealthResponse | null> {
-	try {
-		const response = await fetch(`${serverUrl}/api/health`, { signal: AbortSignal.timeout(5_000) });
-		if (!response.ok) return null;
-		return (await response.json()) as HealthResponse;
-	} catch {
-		return null;
-	}
 }
 
 /** `relay login [--server <url>]` — open the sign-in page and wait for the handoff. */
@@ -64,14 +53,7 @@ export async function runLoginCommand(args: string[]): Promise<void> {
 	}
 
 	const health = await fetchHealth(state.url);
-	const methods = health?.authMethods ?? [];
-	const hint =
-		methods.includes("github") && methods.includes("local")
-			? "sign in with GitHub or a local account to continue"
-			: methods.includes("local")
-				? "sign in with a local account to continue"
-				: "sign in with GitHub to continue";
-	await signInThroughBrowser(state, hint);
+	await signInThroughBrowser(state, `${signInHint(health?.authMethods ?? [])} to continue`);
 }
 
 /** `relay logout` — revoke the CLI's session token and clear the local handoff. */

@@ -8,12 +8,10 @@ import { homeDir, relayDir } from "@vvtxn/relay/core/paths.ts";
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
 import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
 import type { BoxManagerConfig, BoxProfile } from "@vvtxn/box/types.ts";
+import type { AuthMethod } from "@vvtxn/client/protocol.ts";
 
 /** Product mode. Cloud is the primary deployment; local is the self-hosted desktop mode. */
 export type RelayFlavor = "local" | "cloud";
-
-/** Authentication methods. A server may offer both at once. */
-export type AuthMethod = "local" | "github";
 
 /** Backend holding per-user settings (the LLM API key). */
 export type SettingsStoreBackend = "file" | "database";

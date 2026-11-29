@@ -15,8 +15,8 @@ through [Vite+](https://viteplus.dev/).
 > (and/or local accounts) for identity. Cloud here means a database, not a computer: agent execution and boxes stay on
 > the machine running Relay.
 >
-> **Releases:** the installer downloads the latest tagged release. The currently published `v0.8.0` predates the
-> dual-auth and setup work, so until the next tag, run the current version from source (see Install).
+> **Releases:** `v0.9.0` is the first release with dual sign-in, `relay setup`, and the one-line installer (see
+> Install).
 
 ## Features
 
@@ -530,9 +530,8 @@ project-local `vite-plus` dev dependency; run it directly as `pnpm exec vp …` 
 
 ## Releasing
 
-> **Current status:** the two-auth-method work is not in a tagged release yet. `v0.8.0` remains the latest published
-> release and predates it, so the one-line installer resolves to that older build. The steps below apply once releases
-> resume.
+> **Current status:** `v0.9.0` is the first release with dual sign-in, `relay setup`, and the installer. The steps below
+> apply to subsequent releases.
 
 Tag-based releases via GitHub Actions (`.github/workflows/release.yml`):
 
