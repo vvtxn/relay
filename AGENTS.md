@@ -75,6 +75,8 @@ modules stay Effect-free on purpose.
 - **Open web client**: `pnpm relay web` / `pnpm relay:local web`
 - **List/attach threads**: `pnpm relay threads [--all]` and `pnpm relay attach <sessionId>`; one background server
   can serve several CLI processes, and runs continue after a CLI exits
+- **Choose the run mode**: `pnpm relay setup` (installed binary: `relay setup`) — fully local, or Turso session sync
+  with GitHub sign-in; writes `.env` and validates by restarting the background server
 - **Sign in / out**: `pnpm relay login` opens the sign-in panel (GitHub and/or local accounts) and waits for the
   handoff; `pnpm relay logout` revokes this CLI's session
 - **Connect to a hosted server**: `pnpm relay connect <url>` writes `serverUrl` to `~/.relay/config.json`; `--local`

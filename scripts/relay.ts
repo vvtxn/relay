@@ -29,6 +29,7 @@ const SOURCE_COMMANDS = new Set([
 	"login",
 	"logout",
 	"connect",
+	"setup",
 	"remove",
 	"fonts",
 	"workspace",

@@ -281,10 +281,10 @@ summary when boxes are enabled.
   `RELAY_LOCAL_SIGNUP=1` lets visitors create them (default on for loopback, off elsewhere).
 - Local: `RELAY_DB_PATH` (default `RELAY_DATA_DIR/relay.db`).
 - `RELAY_PUBLIC_URL` (OAuth callback base), `AUTH_SESSION_TTL_DAYS` (default 30)
-- Hardening: `RELAY_PUBLIC_URL` (HTTPS), `AUTH_ALLOWED_GITHUB`, and `RELAY_WORKSPACE_ROOTS`; local allows any
-  directory, cloud defaults to the server user's home, `*` allows any directory. The public URL and workspace roots
-  are required for a non-loopback host, and `*` is rejected; a non-loopback host with GitHub auth also requires
-  `AUTH_ALLOWED_GITHUB`.
+- Hardening: `RELAY_PUBLIC_URL` (HTTPS), `AUTH_ALLOWED_GITHUB`, and `RELAY_WORKSPACE_ROOTS`; a loopback server allows
+  any directory, a non-loopback server defaults to the server user's home, `*` allows any directory. The public URL
+  and workspace roots are required for a non-loopback host, and `*` is rejected; a non-loopback host with GitHub auth
+  also requires `AUTH_ALLOWED_GITHUB`.
 - `RELAY_PORT` (default 7433), `RELAY_HOST` (default 127.0.0.1), `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`
 - `RELAY_MAX_SESSIONS_PER_WORKSPACE`: persisted sessions kept per owner/workspace; `0` = unlimited (local default),
   cloud default is 10

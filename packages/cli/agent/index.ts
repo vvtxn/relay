@@ -4,6 +4,7 @@ import { createClient } from "./client.ts";
 import { resolveWorkspacePath, type ThemeMode } from "./config.ts";
 import { ensureApiKey, ensureAuthenticated, ensureServer, printStatus, runWeb, stopServer } from "./server.ts";
 import { runConnectCommand, runLoginCommand, runLogoutCommand } from "./auth.ts";
+import { runSetupCommand } from "./setup.ts";
 import { runRemoveCommand } from "./remove.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
 import { runFontsCommand } from "./fonts.ts";
@@ -76,6 +77,9 @@ try {
 			break;
 		case "connect":
 			await runConnectCommand(args.slice(1));
+			break;
+		case "setup":
+			await runSetupCommand(args.slice(1));
 			break;
 		case "remove":
 			await runRemoveCommand(args.slice(1));

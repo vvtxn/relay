@@ -378,10 +378,10 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 	const localSignup = localAuthEnabled && booleanEnv(env.RELAY_LOCAL_SIGNUP, loopbackHost, "RELAY_LOCAL_SIGNUP");
 
 	const rawRoots = parseList(env.RELAY_WORKSPACE_ROOTS);
-	// Local mode allows any directory by default: the agent runs as the user on
-	// their own machine. Cloud mode defaults to the server user's home so a
-	// remote deployment cannot browse arbitrary paths without an explicit root.
-	const defaultRoots = flavor === "local" ? [] : homeRoots();
+	// A loopback server runs as this user on this machine, so it may work in any
+	// directory. A non-loopback server defaults to the server user's home; the
+	// hardening block below requires explicit roots for it anyway.
+	const defaultRoots = isLoopbackHost(hostname) ? [] : homeRoots();
 	const workspaceRoots = rawRoots.includes("*")
 		? []
 		: (rawRoots.length > 0 ? rawRoots : defaultRoots).map((root) => resolve(root));
