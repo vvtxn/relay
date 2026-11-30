@@ -210,9 +210,9 @@ id into the main and subagent loops. Requests also carry `User-Agent: relay/<ver
 ### Background state
 
 When the CLI supervisor starts the server it sets `RELAY_STATE_FILE` to the mode-specific path
-(`~/.relay/server-local.json` or `server-cloud.json`); once the listener is bound `main.ts` writes
-`{ url, port, pid, cwd, webUrl }` (mode `0600`, write-then-rename so readers never see a partial file) so
-`relay stop`/`relay status` can find it. A plain `relay serve` leaves no state behind.
+(`~/.relay/server-local.json` or `server-cloud.json`, plus a `-dev` suffix for source runs); once the listener is
+bound `main.ts` writes `{ url, port, pid, cwd, webUrl }` (mode `0600`, write-then-rename so readers never see a
+partial file) so `relay stop`/`relay status` can find it. A plain `relay serve` leaves no state behind.
 
 The configured port is bound strictly: when it is taken the server prints the conflict (stale server, `relay stop`,
 `RELAY_PORT`) and exits with code 75 (`EX_TEMPFAIL`). The CLI supervisor treats that as "another server may be
@@ -222,7 +222,7 @@ starting": it adopts a healthy winner, otherwise it reports the bind error. The 
 
 | Endpoint                     | Method | Purpose                                               |
 | ---------------------------- | ------ | ----------------------------------------------------- |
-| `/api/health`                | GET    | Liveness + version + flavor + advertised auth methods  |
+| `/api/health`                | GET    | Liveness + version + flavor + build + auth methods      |
 | `/api/auth/login`            | GET    | Begin GitHub OAuth (redirect)                         |
 | `/api/auth/callback`         | GET    | GitHub OAuth callback                                 |
 | `/api/auth/local/login`      | POST   | Local username/password sign-in                       |
@@ -285,7 +285,8 @@ summary when boxes are enabled.
   any directory, a non-loopback server defaults to the server user's home, `*` allows any directory. The public URL
   and workspace roots are required for a non-loopback host, and `*` is rejected; a non-loopback host with GitHub auth
   also requires `AUTH_ALLOWED_GITHUB`.
-- `RELAY_PORT` (default 7433), `RELAY_HOST` (default 127.0.0.1), `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`
+- `RELAY_PORT` (default 7433 for the installed binary, 7444 for source runs), `RELAY_HOST` (default 127.0.0.1),
+  `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`
 - `RELAY_MAX_SESSIONS_PER_WORKSPACE`: persisted sessions kept per owner/workspace; `0` = unlimited (local default),
   cloud default is 10
 - Settings storage: `RELAY_SETTINGS_STORE` (`file` default, or `database`), `RELAY_DATA_DIR` (default `~/.relay`),

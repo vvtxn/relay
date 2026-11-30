@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { isSea } from "node:sea";
 import { parseEnv } from "node:util";
 import { relayDir } from "@vvtxn/relay/core/paths.ts";
-import { DEFAULT_SERVER_URL, config } from "./config.ts";
+import { DEFAULT_SERVER_URL, config, defaultServerUrl } from "./config.ts";
 import { ensureServer, fetchHealth, stopServerIfRunning } from "./server.ts";
 
 /**
@@ -252,7 +252,7 @@ async function configureCloud(interactive: boolean): Promise<void> {
 
 	console.log("Cloud sync stores sessions in Turso and signs users in with GitHub.\n");
 	console.log("GitHub App (Settings → Developer settings → GitHub Apps → New GitHub App):");
-	console.log(`  Callback URL: ${new URL("/api/auth/callback", DEFAULT_SERVER_URL).toString()}`);
+	console.log(`  Callback URL: ${new URL("/api/auth/callback", defaultServerUrl()).toString()}`);
 	console.log("  Permissions → Account permissions → Email addresses: Read-only\n");
 
 	const next: Record<string, string> = {};

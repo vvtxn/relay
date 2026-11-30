@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expandHome } from "@vvtxn/relay/core/display.ts";
-import { homeDir, relayDir } from "@vvtxn/relay/core/paths.ts";
+import { homeDir, relayDir, serverBuild } from "@vvtxn/relay/core/paths.ts";
 
 /** How the CLI picks its palette. */
 const themeModes = ["auto", "dark", "light"] as const;
@@ -21,8 +21,10 @@ export interface RelayConfig {
 	theme: ThemeMode;
 }
 
-/** The built-in local server origin. */
+/** The built-in local server origin for the installed binary. */
 export const DEFAULT_SERVER_URL = "http://127.0.0.1:7433";
+/** The built-in local server origin for source runs (kept free for the installed binary). */
+const DEV_SERVER_URL = "http://127.0.0.1:7444";
 
 const defaults: RelayConfig = {
 	serverUrl: DEFAULT_SERVER_URL,
@@ -54,9 +56,15 @@ function loadUserConfig(): Partial<RelayConfig> {
 
 export const config: RelayConfig = { ...defaults, ...loadUserConfig() };
 
-/** Environment overrides the config file. */
+/** The built-in local server origin for this build. */
+export function defaultServerUrl(): string {
+	return serverBuild() === "dev" ? DEV_SERVER_URL : DEFAULT_SERVER_URL;
+}
+
+/** Environment overrides the config file; the unconfigured default follows the build. */
 export function resolveServerUrl(): string {
-	return process.env.RELAY_SERVER_URL ?? config.serverUrl;
+	if (process.env.RELAY_SERVER_URL) return process.env.RELAY_SERVER_URL;
+	return config.serverUrl === DEFAULT_SERVER_URL ? defaultServerUrl() : config.serverUrl;
 }
 
 /**

@@ -101,6 +101,7 @@ export async function startServer(): Promise<void> {
 	}
 
 	console.log(`Flavor: ${config.flavor}`);
+	console.log(`Build: ${config.build === "dev" ? "dev (source)" : "prod (installed)"}`);
 	console.log(`Workspace: ${config.defaultCwd}`);
 	console.log(
 		`Workspace roots: ${config.workspaceRoots.length > 0 ? config.workspaceRoots.join(", ") : "(any directory)"}`,

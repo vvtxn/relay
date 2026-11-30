@@ -2,18 +2,21 @@
  * Supervises the background Relay server shared by the TUI and the browser.
  *
  * `relay` and `relay web` call {@link ensureServer}: they attach to a healthy
- * server (tracked in `~/.relay/server-<flavor>.json`) or start one detached, so
- * a single backend serves every client. The server binds its configured port,
- * writes its own state file (PID, port, web URL) once listening, and the CLI
- * discovers the actual URL from that file — it never assumes a port before the
- * bind succeeds. Local and cloud state files are separate, so both modes can be
- * stopped/status-checked independently.
+ * server (tracked in `~/.relay/server-<flavor>[-dev].json`) or start one
+ * detached, so a single backend serves every client. The server binds its
+ * configured port, writes its own state file (PID, port, web URL) once
+ * listening, and the CLI discovers the actual URL from that file — it never
+ * assumes a port before the bind succeeds. Local and cloud state files are
+ * separate, and so are dev (source) and prod (installed executable) state
+ * files, so both products and both builds can be stopped/status-checked
+ * independently.
  *
- * Porting rules: `RELAY_PORT` (default 7433) is the only source for the listen
- * port; `RELAY_PUBLIC_URL` is the browser-facing origin (a reverse proxy in
- * deployment) and must never influence it. When the preferred port is taken by
- * something that is not a healthy Relay server, startup fails with the server
- * log so the conflict is fixed rather than hidden.
+ * Porting rules: `RELAY_PORT` (default 7433 for the installed binary, 7444 for
+ * source runs) is the only source for the listen port; `RELAY_PUBLIC_URL` is
+ * the browser-facing origin (a reverse proxy in deployment) and must never
+ * influence it. When the preferred port is taken by something that is not a
+ * healthy Relay server of this build, startup fails with the server log so the
+ * conflict is fixed rather than hidden.
  */
 
 import { type ChildProcess } from "node:child_process";
@@ -26,12 +29,15 @@ import { fileURLToPath } from "node:url";
 import { spawnDetached } from "@vvtxn/relay/core/command.ts";
 import type { AuthMethod, HealthResponse, SettingsResponse } from "@vvtxn/client/protocol.ts";
 import { readStoredSession, writeStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
+import { serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { serverLogPath, serverStatePath } from "@vvtxn/relay/core/server-state.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
 import { config, DEFAULT_SERVER_URL, resolveWorkspacePath } from "./config.ts";
 import { openBrowser } from "./open.ts";
 
 const DEFAULT_PORT = 7433;
+/** Source runs default here so an installed binary can keep {@link DEFAULT_PORT} bound. */
+const DEV_PORT = 7444;
 const HEALTH_TIMEOUT_MS = 1_000;
 /** Cold starts (module compile + schema init) can far exceed the old 10s cap. */
 const DEFAULT_START_TIMEOUT_MS = 120_000;
@@ -55,11 +61,11 @@ export interface ServerState {
 }
 
 function statePath(): string {
-	return serverStatePath();
+	return serverStatePath(process.env.RELAY_FLAVOR, serverBuild());
 }
 
 function logPath(): string {
-	return serverLogPath();
+	return serverLogPath(process.env.RELAY_FLAVOR, serverBuild());
 }
 
 /** User-facing command for an explicit flavor and packaging. */
@@ -83,8 +89,12 @@ function delay(ms: number): Promise<void> {
 }
 
 export function readState(): ServerState | null {
+	return readStateAt(statePath());
+}
+
+function readStateAt(path: string): ServerState | null {
 	try {
-		const parsed = JSON.parse(readFileSync(statePath(), "utf8")) as Partial<ServerState>;
+		const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<ServerState>;
 		if (typeof parsed.url !== "string" || typeof parsed.port !== "number" || typeof parsed.pid !== "number") {
 			return null;
 		}
@@ -102,8 +112,12 @@ export function readState(): ServerState | null {
 }
 
 function clearState(): void {
+	clearStateAt(statePath());
+}
+
+function clearStateAt(path: string): void {
 	try {
-		rmSync(statePath(), { force: true });
+		rmSync(path, { force: true });
 	} catch {
 		// Already gone.
 	}
@@ -112,6 +126,8 @@ function clearState(): void {
 interface HealthProbe {
 	ok: boolean;
 	flavor?: string;
+	/** Build advertised by the server; absent on servers older than the dev/prod split. */
+	build?: ServerBuild;
 	/** Advertised sign-in methods; empty for older servers (GitHub assumed). */
 	authMethods: AuthMethod[];
 	localSignup: boolean;
@@ -131,14 +147,16 @@ export async function fetchHealth(serverUrl: string, timeoutMs = 5_000): Promise
 async function probeHealth(url: string): Promise<HealthProbe> {
 	const health = await fetchHealth(url, HEALTH_TIMEOUT_MS);
 	if (!health || health.status !== "ok") return { ok: false, authMethods: [], localSignup: false };
-	// Older servers predate the field; filter so a malformed payload cannot crash
+	// Older servers predate these fields; filter so a malformed payload cannot crash
 	// the caller (the UI assumes GitHub when nothing is advertised).
 	const authMethods = Array.isArray(health.authMethods)
 		? health.authMethods.filter((method): method is AuthMethod => method === "github" || method === "local")
 		: [];
+	const build = health.build === "dev" || health.build === "prod" ? health.build : undefined;
 	return {
 		ok: true,
 		...(health.flavor ? { flavor: health.flavor } : {}),
+		...(build ? { build } : {}),
 		authMethods,
 		localSignup: health.localSignup === true,
 	};
@@ -175,11 +193,29 @@ function foreignModeError(health: HealthProbe): Error | null {
 	return new Error(`${mismatch} Stop it with \`${stopCommand}\`, or set RELAY_PORT to run both modes side by side.`);
 }
 
-/** Port the background server should use: explicit `RELAY_PORT`, else the default. */
+/** Stop command for whichever build owns the server (not this process's packaging). */
+function relayStopCommandFor(build: ServerBuild, flavor: string | undefined): string {
+	const effectiveFlavor = flavor === "local" ? "local" : "cloud";
+	if (build === "prod") return effectiveFlavor === "local" ? "RELAY_FLAVOR=local relay stop" : "relay stop";
+	return effectiveFlavor === "local" ? "pnpm relay:local stop" : "pnpm relay stop";
+}
+
+function foreignBuildError(health: HealthProbe): Error | null {
+	const other = health.build;
+	if (!other || other === serverBuild()) return null;
+	const stopCommand = relayStopCommandFor(other, health.flavor);
+	return new Error(
+		`Relay at this URL is the ${other} build, but this is a ${serverBuild()} run. ` +
+			`Dev and prod builds keep separate ports and state files; stop the other server with \`${stopCommand}\` ` +
+			"or set RELAY_PORT to choose a port.",
+	);
+}
+
+/** Port the background server should use: explicit `RELAY_PORT`, else the build's default. */
 function preferredPort(): number {
 	const explicit = Number(process.env.RELAY_PORT);
 	if (Number.isInteger(explicit) && explicit > 0) return explicit;
-	return DEFAULT_PORT;
+	return serverBuild() === "dev" ? DEV_PORT : DEFAULT_PORT;
 }
 
 function startTimeoutMs(): number {
@@ -324,6 +360,8 @@ async function waitForRunningServer(preferred: number, cwd: string): Promise<Ser
 		const url = loopbackUrl(preferred);
 		const health = await probeHealth(url);
 		if (health.ok) {
+			const foreignBuild = foreignBuildError(health);
+			if (foreignBuild) throw foreignBuild;
 			const foreign = foreignModeError(health);
 			if (foreign) throw foreign;
 			return adoptedState(url, preferred, cwd);
@@ -343,6 +381,28 @@ function attachState(url: string, cwd: string): ServerState {
 		// A malformed URL was already rejected by the health probe.
 	}
 	return { url, port, pid: 0, startedAt: "", cwd, webUrl: url };
+}
+
+/**
+ * Before the dev/prod split, source and installed runs shared one state file per
+ * flavor. A dev run today can therefore find a server started by the old layout,
+ * which is no longer ours to manage (and may still hold the prod port). Warn
+ * once so it can be stopped instead of lingering invisibly.
+ */
+async function warnLegacyServer(): Promise<void> {
+	if (serverBuild() !== "dev") return;
+	const state = readStateAt(serverStatePath(process.env.RELAY_FLAVOR, "prod"));
+	if (!state || state.pid <= 0) return;
+	// A server already on the dev port is the one this run would adopt anyway.
+	if (state.port === preferredPort()) return;
+	const health = await probeHealth(state.url);
+	// A current installed build advertises itself; leave it alone.
+	if (!health.ok || health.build === "prod") return;
+	console.log(
+		`A Relay server from before the dev/prod split is running at ${state.url} (pid ${state.pid}). ` +
+			`Dev runs now use ${loopbackUrl(preferredPort())} with their own state file; ` +
+			`stop that server with \`kill ${state.pid}\` if it is no longer needed.`,
+	);
 }
 
 /**
@@ -380,15 +440,19 @@ export async function ensureServer(options: { cwd: string }): Promise<ServerStat
 	if (existing && (await isHealthy(existing.url))) return existing;
 	if (existing) clearState();
 
+	await warnLegacyServer();
+
 	// Adopt a healthy server on the preferred port even without a state file —
 	// for example a foreground `relay serve` started outside the supervisor. A
 	// healthy server for the *other* mode is a conflict, not a fallback: silently
 	// moving to another port would leave the open browser pointing at the old
-	// mode.
+	// mode. The same applies to the other build (dev vs. installed).
 	const preferred = preferredPort();
 	const preferredUrl = loopbackUrl(preferred);
 	const preferredHealth = await probeHealth(preferredUrl);
 	if (preferredHealth.ok) {
+		const foreignBuild = foreignBuildError(preferredHealth);
+		if (foreignBuild) throw foreignBuild;
 		const foreign = foreignModeError(preferredHealth);
 		if (foreign) throw foreign;
 		return adoptedState(preferredUrl, preferred, options.cwd);
@@ -663,18 +727,19 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 }
 
 /**
- * Stop the recorded background server for a flavor without failing when none
- * runs. Used by `relay remove`, which tears down both modes before deleting the
- * executable.
+ * Stop the recorded background server for a flavor of this build without
+ * failing when none runs. Used by `setup`/`remove`, which tear down the servers
+ * this executable manages before changing modes or deleting themselves.
  */
 export async function stopServerIfRunning(flavor: "local" | "cloud"): Promise<boolean> {
 	const previous = process.env.RELAY_FLAVOR;
 	process.env.RELAY_FLAVOR = flavor;
+	const path = serverStatePath(flavor, serverBuild());
 	try {
-		const state = readState();
+		const state = readStateAt(path);
 		if (!state) return false;
 		if (!(await isHealthy(state.url))) {
-			clearState();
+			clearStateAt(path);
 			return false;
 		}
 		if (state.pid > 0) {
@@ -686,7 +751,7 @@ export async function stopServerIfRunning(flavor: "local" | "cloud"): Promise<bo
 			const deadline = Date.now() + STOP_TIMEOUT_MS;
 			while (Date.now() < deadline && (await isHealthy(state.url))) await delay(100);
 		}
-		clearState();
+		clearStateAt(path);
 		return true;
 	} finally {
 		if (previous === undefined) delete process.env.RELAY_FLAVOR;
@@ -703,6 +768,7 @@ export async function printStatus(): Promise<void> {
 	}
 	const alive = await isHealthy(state.url);
 	console.log(`Mode:      ${process.env.RELAY_FLAVOR === "local" ? "local" : "cloud"}`);
+	console.log(`Build:     ${serverBuild() === "dev" ? "dev (source)" : "prod (installed)"}`);
 	console.log(`Server:    ${state.url} (${alive ? "running" : "not responding"})`);
 	console.log(`Workspace: ${state.cwd}`);
 	console.log(`Web:       ${state.webUrl}`);

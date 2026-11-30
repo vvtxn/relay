@@ -39,6 +39,8 @@ export interface HealthResponse {
 	version: string;
 	/** Product mode the server is running in. */
 	flavor: "local" | "cloud";
+	/** Build serving this process: a source run (`dev`) or the installed executable (`prod`). Absent on older servers. */
+	build?: "dev" | "prod";
 	/** Authentication methods this server offers. */
 	authMethods: AuthMethod[];
 	/** Whether local account self-signup is enabled. */

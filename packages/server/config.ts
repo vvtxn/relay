@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ProviderKind } from "@vvtxn/relay/api/types.ts";
-import { homeDir, relayDir } from "@vvtxn/relay/core/paths.ts";
+import { homeDir, relayDir, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
 import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
 import type { BoxManagerConfig, BoxProfile } from "@vvtxn/box/types.ts";
@@ -24,6 +24,8 @@ export type DatabaseBackend =
 export interface ServerConfig {
 	/** Product mode. */
 	flavor: RelayFlavor;
+	/** Build serving this process: source (`dev`) or the installed executable (`prod`). */
+	build: ServerBuild;
 	/** Port to listen on. */
 	port: number;
 	/** Hostname to bind. Localhost-only by default. */
@@ -82,6 +84,8 @@ runtime; the host still needs KVM/hypervisor access. */
 }
 
 const DEFAULT_PORT = 7433;
+/** Source runs default here so an installed binary can keep {@link DEFAULT_PORT} bound. */
+const DEFAULT_DEV_PORT = 7444;
 const DEFAULT_HOSTNAME = "127.0.0.1";
 const DEFAULT_OPENAI_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
@@ -337,7 +341,8 @@ function resolveDatabase(
 }
 
 export function serverConfigFromEnv(env: Record<string, string | undefined> = { ...process.env }): ServerConfig {
-	const port = positiveInt(env.RELAY_PORT, DEFAULT_PORT, "RELAY_PORT", 65_535);
+	const build = serverBuild();
+	const port = positiveInt(env.RELAY_PORT, build === "dev" ? DEFAULT_DEV_PORT : DEFAULT_PORT, "RELAY_PORT", 65_535);
 	const hostname = envValue(env, "RELAY_HOST") ?? DEFAULT_HOSTNAME;
 	const flavor = parseFlavor(env);
 	const provider = parseProvider(env);
@@ -433,6 +438,7 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 
 	return {
 		flavor,
+		build,
 		port,
 		hostname,
 		provider,

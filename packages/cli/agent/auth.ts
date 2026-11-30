@@ -1,5 +1,5 @@
 import { clearStoredSession, readStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
-import { config, DEFAULT_SERVER_URL, resolveServerUrl, saveServerUrl } from "./config.ts";
+import { DEFAULT_SERVER_URL, defaultServerUrl, resolveServerUrl, saveServerUrl } from "./config.ts";
 import { authStatus, ensureServer, fetchHealth, signInHint, signInThroughBrowser } from "./server.ts";
 
 /**
@@ -82,11 +82,11 @@ export async function runConnectCommand(args: string[]): Promise<void> {
 	const target = args[0];
 	if (target === "--local") {
 		saveServerUrl(DEFAULT_SERVER_URL);
-		console.log(`Using the local server at ${DEFAULT_SERVER_URL}.`);
+		console.log(`Using this build's local server at ${defaultServerUrl()}.`);
 		return;
 	}
 	if (!target) {
-		console.log(`Server: ${config.serverUrl}`);
+		console.log(`Server: ${resolveServerUrl()}`);
 		console.log("Usage: relay connect <url>   |   relay connect --local");
 		return;
 	}

@@ -39,11 +39,17 @@ agent/
 `relay` (default) and `relay web` call `ensureServer({ cwd })`:
 
 1. An explicit `RELAY_SERVER_URL` is attached to, never managed.
-2. A healthy server recorded in the mode's state file (`~/.relay/server-local.json` or `server-cloud.json`) is reused.
+2. A healthy server recorded in the mode's state file (`~/.relay/server-local.json` or `server-cloud.json`, with a
+   `-dev` suffix for source runs) is reused.
 3. A healthy server answering on the preferred port is adopted even without a state file (e.g. a foreground
-   `relay serve`).
+   `relay serve`), provided it is the same flavor and build.
 4. Otherwise a detached server is spawned (`node packages/server/entry.ts`) with
-   `RELAY_WORKSPACE=cwd` and `RELAY_PORT` (explicit, else the default 7433 — never derived from `RELAY_PUBLIC_URL`).
+   `RELAY_WORKSPACE=cwd` and `RELAY_PORT` (explicit, else the build's default — 7433 for the installed binary, 7444
+   for source runs — never derived from `RELAY_PUBLIC_URL`).
+
+Dev and prod builds keep separate default ports, state files, and logs, so a source run and the installed executable can
+both run at once and never attach to or stop each other. `/api/health` advertises the server's build; adopting a server
+of the other build is an error that names the stop command for it.
 
 The state file is the source of truth for the actual URL: the server writes it after binding, and the CLI discovers the
 port from it instead of assuming its own choice. The CLI waits until the server is healthy, the child exits (the error
@@ -158,7 +164,8 @@ AbortController; `run_finished(cancelled)` arrives on the stream like any other 
 
 ### Configuration
 
-- `RELAY_SERVER_URL` env overrides `~/.relay/config.json` `serverUrl` (default `http://127.0.0.1:7433`)
+- `RELAY_SERVER_URL` env overrides `~/.relay/config.json` `serverUrl`; the built-in default follows the build
+  (`http://127.0.0.1:7433` installed, `http://127.0.0.1:7444` source). `relay connect --local` resets to that default.
 - `config.json` is auto-created with defaults on first run
 - `RELAY_THEME` env overrides `~/.relay/config.json` `theme` (`auto` default, or `dark`/`light`); `--theme` on `relay`
   and `relay attach` overrides both

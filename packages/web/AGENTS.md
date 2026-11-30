@@ -250,7 +250,7 @@ until it is re-added or a new session is created in it, while its threads stay r
 
 ```bash
 pnpm web:build   # vite build → packages/web/dist
-pnpm relay       # cloud server serves the bundled SPA on 127.0.0.1:7433
+pnpm relay       # cloud server serves the bundled SPA on 127.0.0.1:7444 (source runs; the installed binary uses 7433)
 pnpm relay:local # local server serves the same bundled SPA
 ```
 

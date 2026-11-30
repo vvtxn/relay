@@ -161,17 +161,19 @@ relay remove [--purge] # uninstall
 From source, use `pnpm relay:local <command>` or `pnpm relay <command>` for the same subcommands.
 
 Local and cloud modes track their servers separately (`~/.relay/server-local.json` and `~/.relay/server-cloud.json`),
-so `stop`, `status`, `web`, `serve`, `workspace`, and `fonts` work for both. The server listens on `RELAY_PORT`
-(default `7433`); a taken port is a startup error unless `RELAY_PORT` is set.
+and so do the two builds: source runs use a `-dev` suffix (`server-local-dev.json`, `server-cloud-dev.json`), so
+`stop`, `status`, `web`, `serve`, `workspace`, and `fonts` work for both, and a source run never attaches to or stops
+the installed binary's server. The installed binary listens on `RELAY_PORT` (default `7433`); source runs default to
+`7444`, so both can run side by side. A taken port is a startup error unless `RELAY_PORT` is set.
 
 The terminal and the browser use the same font. The browser loads it automatically; for the terminal run
 `relay fonts install` and select the printed family in your terminal settings. `relay fonts status` reports whether it
 is installed.
 
-Sign-in happens on the server origin (`127.0.0.1:7433`); there is no separate dev server. Opening the web app through
-another loopback host such as `localhost` redirects to that origin, so OAuth cookies stay on the host GitHub redirects
-back to. When the server requires a login, `relay login` completes it in the browser and hands the token back to the
-terminal; a local server skips that entirely.
+Sign-in happens on the server's own origin (`127.0.0.1:7433` for the installed binary, `127.0.0.1:7444` for source
+runs); there is no separate web dev server. Opening the web app through another loopback host such as `localhost`
+redirects to that origin, so OAuth cookies stay on the host GitHub redirects back to. When the server requires a login,
+`relay login` completes it in the browser and hands the token back to the terminal; a local server skips that entirely.
 
 Foreground servers:
 

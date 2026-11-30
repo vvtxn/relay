@@ -109,6 +109,7 @@ function health(services: ServerServices): HttpServerResponse.HttpServerResponse
 		status: "ok",
 		version: VERSION,
 		flavor: services.config.flavor,
+		build: services.config.build,
 		authMethods: services.config.authMethods,
 		localSignup: services.config.localSignup,
 	} satisfies HealthResponse);
