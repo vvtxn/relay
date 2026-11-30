@@ -28,7 +28,7 @@ import { setTheme, theme } from "#/state/theme.ts";
 import { VERSION } from "#/version.ts";
 
 type ProviderDraft = "openai" | "anthropic";
-type SettingsTab = "general" | "models";
+type SettingsSectionId = "account" | "appearance" | "connections" | "model" | "advanced";
 
 const CUSTOM_PRESET = "custom";
 const DEFAULT_PRESET = "default";
@@ -932,24 +932,28 @@ function SettingsPanel(props: { onBack: () => void }) {
 	const navigate = useNavigate();
 	const me = useQuery(() => meQuery);
 	const settings = useQuery(() => settingsQuery);
-	// Land on the tab that has work in it: a fresh account opens settings to
-	// connect a subscription, everyone else starts on general preferences.
-	const [tab, setTab] = createSignal<SettingsTab>(
-		(settings.data?.connections.length ?? 0) > 0 ? "general" : "models",
+	// Land on the section that has work in it: a fresh account opens settings to
+	// connect a subscription, everyone else starts on account preferences.
+	const [section, setSection] = createSignal<SettingsSectionId>(
+		(settings.data?.connections.length ?? 0) > 0 ? "account" : "connections",
 	);
 	let body: HTMLDivElement | undefined;
 
-	const selectTab = (next: SettingsTab) => {
-		setTab(next);
+	const selectSection = (next: SettingsSectionId) => {
+		setSection(next);
 		body?.scrollTo({ top: 0 });
 	};
 
-	const onTabKeyDown = (event: KeyboardEvent) => {
-		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+	const onNavKeyDown = (event: KeyboardEvent) => {
+		if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 		event.preventDefault();
-		const next: SettingsTab = tab() === "general" ? "models" : "general";
-		selectTab(next);
-		document.getElementById(`settings-tab-${next}`)?.focus();
+		const items: SettingsSectionId[] = ["account", "appearance", "connections", "model", "advanced"];
+		const index = items.indexOf(section());
+		const delta = event.key === "ArrowDown" ? 1 : -1;
+		const next = items[(index + delta + items.length) % items.length] ?? items[0];
+		if (!next) return;
+		selectSection(next);
+		document.getElementById(`settings-nav-${next}`)?.focus();
 	};
 
 	const connected = () => (settings.data?.connections.length ?? 0) > 0;
@@ -960,6 +964,16 @@ function SettingsPanel(props: { onBack: () => void }) {
 			void navigate({ to: "/", replace: true });
 		}
 	});
+
+	const navItems: Array<{ id: SettingsSectionId; label: string; icon: Component; dot?: boolean }> = [
+		{ id: "account", label: "Account", icon: AccountIcon },
+		{ id: "appearance", label: "Appearance", icon: AppearanceIcon },
+		{ id: "connections", label: "Connections", icon: ConnectionsIcon, dot: connected() },
+		{ id: "model", label: "Default model", icon: ModelIcon },
+		...(settings.data?.canCustom
+			? [{ id: "advanced" as const, label: "Custom endpoint", icon: AdvancedIcon }]
+			: []),
+	];
 
 	return (
 		<Show when={me.data} fallback={<BootScreen />}>
@@ -974,61 +988,57 @@ function SettingsPanel(props: { onBack: () => void }) {
 						<span class="settings-version">v{VERSION}</span>
 					</header>
 
-					<div class="settings-tabs" role="tablist" aria-label="Settings sections" onKeyDown={onTabKeyDown}>
-						<button
-							type="button"
-							role="tab"
-							id="settings-tab-general"
-							class="settings-tab"
-							classList={{ active: tab() === "general" }}
-							aria-selected={tab() === "general"}
-							aria-controls="settings-panel-general"
-							onClick={() => selectTab("general")}
-						>
-							General
-						</button>
-						<button
-							type="button"
-							role="tab"
-							id="settings-tab-models"
-							class="settings-tab"
-							classList={{ active: tab() === "models" }}
-							aria-selected={tab() === "models"}
-							aria-controls="settings-panel-models"
-							onClick={() => selectTab("models")}
-						>
-							Models
-							<Show when={connected()}>
-								<span class="settings-tab-dot" aria-hidden="true" />
-							</Show>
-						</button>
-					</div>
+					<div class="settings-layout">
+						<nav class="settings-nav" aria-label="Settings sections" onKeyDown={onNavKeyDown}>
+							<For each={navItems}>
+								{(item) => (
+									<button
+										type="button"
+										id={`settings-nav-${item.id}`}
+										class="settings-nav-item"
+										classList={{ active: section() === item.id }}
+										aria-current={section() === item.id ? "page" : undefined}
+										onClick={() => selectSection(item.id)}
+									>
+										<span class="settings-nav-icon" aria-hidden="true">
+											<Dynamic component={item.icon} />
+										</span>
+										<span class="settings-nav-label">{item.label}</span>
+										<Show when={item.dot}>
+											<span class="settings-nav-dot" aria-hidden="true" />
+										</Show>
+									</button>
+								)}
+							</For>
+						</nav>
 
-					<div class="settings-body" ref={body}>
-						<div
-							class="settings-page"
-							role="tabpanel"
-							id="settings-panel-general"
-							aria-labelledby="settings-tab-general"
-							hidden={tab() !== "general"}
-						>
-							<div class="settings-grid settings-grid-stacked">
-								<AccountSection user={user()} />
-								<AppearanceSection />
-							</div>
-						</div>
-						<div
-							class="settings-page"
-							role="tabpanel"
-							id="settings-panel-models"
-							aria-labelledby="settings-tab-models"
-							hidden={tab() !== "models"}
-						>
-							<div class="settings-grid">
-								<ConnectionsSection />
-								<ModelSection />
-								<Show when={settings.data?.canCustom}>
-									<AdvancedSection />
+						<div class="settings-body" ref={body}>
+							<div class="settings-page" role="tabpanel" aria-label={section()}>
+								<Show when={section() === "account"}>
+									<div class="settings-stack">
+										<AccountSection user={user()} />
+										<AppearanceSection />
+									</div>
+								</Show>
+								<Show when={section() === "appearance"}>
+									<div class="settings-stack">
+										<AppearanceSection />
+									</div>
+								</Show>
+								<Show when={section() === "connections"}>
+									<div class="settings-stack">
+										<ConnectionsSection />
+									</div>
+								</Show>
+								<Show when={section() === "model"}>
+									<div class="settings-stack">
+										<ModelSection />
+									</div>
+								</Show>
+								<Show when={section() === "advanced" && settings.data?.canCustom}>
+									<div class="settings-stack">
+										<AdvancedSection />
+									</div>
 								</Show>
 							</div>
 						</div>
