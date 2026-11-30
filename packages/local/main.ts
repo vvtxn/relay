@@ -26,7 +26,11 @@ function writeAsset(key: string, root: string): void {
 		throw new Error(`Refusing to extract asset outside the runtime directory: ${key}`);
 	}
 	mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-	writeFileSync(target, Buffer.from(getAsset(key)), { mode: 0o600 });
+	// SEA assets carry bytes, not permissions. Runtime packages include helper
+	// executables (the Microsandbox manager) and shared libraries, so restore an
+	// owner-executable mode there; web/font assets stay private data files.
+	const mode = key.startsWith("runtime/") ? 0o700 : 0o600;
+	writeFileSync(target, Buffer.from(getAsset(key)), { mode });
 }
 
 function ensureRuntime(): void {
@@ -67,6 +71,9 @@ function ensureRuntime(): void {
 	process.env.RELAY_STATIC_DIR = join(root, "web");
 	process.env.RELAY_FONT_DIR = join(root, "fonts");
 	process.env.RELAY_DB_MODULE = join(root, "index.cjs");
+	// Native runtime packages (libSQL, Microsandbox) live here and are loaded
+	// from disk by the bundled server.
+	process.env.RELAY_RUNTIME_ROOT = root;
 }
 
 function loadEnvFiles(): void {

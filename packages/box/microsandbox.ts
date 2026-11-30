@@ -1,4 +1,6 @@
 import { mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import type { Sandbox } from "microsandbox";
 import { boxBaseEnv } from "./env.ts";
 import { BoxError, toBoxError } from "./errors.ts";
@@ -59,13 +61,32 @@ export class MicrosandboxRuntime implements BoxRuntime {
 		this.cacheDir = cacheDir;
 	}
 
+	/**
+	 * Load the SDK. A single executable extracts the package and its platform
+	 * addon under `RELAY_RUNTIME_ROOT` (a `.node` addon cannot live in the SEA
+	 * bundle, and a SEA cannot dynamic-import an external ES module). `require`
+	 * of the synchronous ESM package resolves from the extracted runtime the
+	 * same way libSQL does; source checkouts import the bundled/bare package.
+	 */
+	private async loadModule(): Promise<MicrosandboxModule> {
+		const runtimeRoot = process.env.RELAY_RUNTIME_ROOT;
+		if (runtimeRoot) {
+			const requireRuntime = createRequire(join(runtimeRoot, "index.cjs"));
+			return requireRuntime("microsandbox") as MicrosandboxModule;
+		}
+		// A variable specifier keeps the bundler from embedding the SDK.
+		const specifier = "microsandbox";
+		return (await import(specifier)) as MicrosandboxModule;
+	}
+
 	private async module(): Promise<MicrosandboxModule> {
 		if (!this.modulePromise) {
-			this.modulePromise = import("microsandbox").catch((error: unknown) => {
+			this.modulePromise = this.loadModule().catch((error: unknown) => {
 				this.modulePromise = null;
 				throw new BoxError({
 					message:
-						"Microsandbox is unavailable on this host. Install the platform package and ensure KVM/hypervisor access is available.",
+						"Microsandbox is unavailable on this host. Install the platform package and ensure KVM/hypervisor access is available. " +
+						`(${error instanceof Error ? error.message : String(error)})`,
 					cause: error,
 				});
 			});
@@ -149,7 +170,9 @@ export class MicrosandboxRuntime implements BoxRuntime {
 			const plan = await handle.modify({
 				cpus: input.cpus,
 				memory: input.memoryMiB,
-				rootDiskSize: input.rootDiskMiB,
+				// Microsandbox rejects an unchanged/shrinking disk ("only grow is
+				// supported"), so leave it out unless the caller requests growth.
+				...(input.rootDiskMiB !== undefined ? { rootDiskSize: input.rootDiskMiB } : {}),
 				policy: "no_restart",
 			});
 			return {

@@ -6,10 +6,12 @@
  *
  * - `web/`   — the built Solid SPA
  * - `fonts/` — the terminal/web font files
- * - `runtime/` — the libSQL JS packages plus the linux-x64 native addon
+ * - `runtime/` — the native runtime packages: libSQL plus Microsandbox, with
+ *   their linux-x64 native addons
  *
- * The libSQL tree is kept outside the bundle because native addons cannot be
- * loaded from SEA assets; `packages/local/main.ts` extracts it on first launch.
+ * Native packages are kept outside the bundle because native addons cannot be
+ * loaded from SEA assets; `packages/local/main.ts` extracts them on first
+ * launch.
  */
 
 import { spawnSync } from "node:child_process";
@@ -29,6 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const relayPackageJson = join(root, "packages", "relay", "package.json");
+const boxPackageJson = join(root, "packages", "box", "package.json");
 const vp = join(root, "node_modules", ".bin", process.platform === "win32" ? "vp.cmd" : "vp");
 const runtimeDir = join(root, "packages", "local", ".sea-runtime");
 const manifestPath = join(root, "packages", "local", ".sea-assets.json");
@@ -91,10 +94,11 @@ function copyPackage(name: string, seen: Set<string>, fromPackageJson = relayPac
 		if (dependency.startsWith("@types/")) continue;
 		copyPackage(dependency, seen, packageJson);
 	}
+	/** Native packages for the Linux x64 target; loaded from the extracted runtime. */
+	const targetNative = new Set(["@libsql/linux-x64-gnu", "@superradcompany/microsandbox-linux-x64-gnu"]);
 	for (const dependency of Object.keys(pkg.optionalDependencies ?? {})) {
-		// Only the target platform's libSQL binary is needed. Other optional
-		// dependencies are platform-specific or type-only packages.
-		if (dependency === "@libsql/linux-x64-gnu") copyPackage(dependency, seen, packageJson);
+		// Other optional dependencies are for different platforms or type-only.
+		if (targetNative.has(dependency)) copyPackage(dependency, seen, packageJson);
 	}
 }
 
@@ -118,6 +122,10 @@ function collectAssets(): Record<string, string> {
 rmSync(runtimeDir, { recursive: true, force: true });
 mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
 copyPackage("@libsql/client", new Set());
+// The box runtime is a NAPI module: its JS is bundled, but the native addon and
+// the package tree it loads from must exist on disk. Resolve it from the box
+// package so pnpm's virtual store is searched from the right place.
+copyPackage("microsandbox", new Set(), boxPackageJson);
 
 run(vp, ["-C", "packages/web", "build"]);
 

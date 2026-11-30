@@ -1237,7 +1237,9 @@ export class BoxManagerImpl implements BoxManager {
 			const result = await this.runtime.modify(manifest.sandboxName, {
 				cpus: resources.cpus,
 				memoryMiB: resources.memoryMiB,
-				rootDiskMiB,
+				// Disk is grow-only and the manifest tracks the current size; omit
+				// it unless this resize actually grows it.
+				...(rootDiskMiB > manifest.settings.rootDiskMiB ? { rootDiskMiB } : {}),
 			});
 			this.assertResizeApplied(result);
 			const updated = await this.updateManifest(boxId, (current) => ({

@@ -1,4 +1,4 @@
-# Relay v0.9.0
+# Relay v0.9.1
 
 A coding agent with a terminal UI, built with Node.js and TypeScript.
 
@@ -358,8 +358,10 @@ Boxed runs are unrestricted inside the VM: it is the execution boundary. Host mo
 sandbox and no approval prompts; the server logs a warning at startup. In both modes the agent is instructed to stop
 and ask before actions that leave the box or are hard to undo.
 
-Boxes require Linux KVM, macOS Apple Silicon, or Windows WHP. The manager enforces a memory/CPU budget in addition to
-the running-box count, so paused boxes and concurrent sessions cannot oversubscribe the host.
+Boxes require Linux KVM, macOS Apple Silicon, or Windows WHP. The installed executable bundles the native Microsandbox
+runtime (a source checkout uses the workspace's `node_modules`); either way the host needs hypervisor access. The
+manager enforces a memory/CPU budget in addition to the running-box count, so paused boxes and concurrent sessions
+cannot oversubscribe the host.
 
 Use `relay box list|new|resize|pause|resume|stop|rm` to manage boxes; `relay box new [path]` creates a pooled worker
 without starting a thread.

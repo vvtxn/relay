@@ -165,7 +165,11 @@ export interface RuntimeCreateInput {
 export interface RuntimeResizeInput {
 	cpus: number;
 	memoryMiB: number;
-	rootDiskMiB: number;
+	/**
+	 * New disk size. Omit when the disk is not growing: the runtime rejects an
+	 * unchanged or smaller value, while CPU/memory still resize live.
+	 */
+	rootDiskMiB?: number;
 }
 
 export interface RuntimeResizeResult {

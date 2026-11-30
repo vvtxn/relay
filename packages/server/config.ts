@@ -76,7 +76,8 @@ export interface ServerConfig {
 	secretKeyFile: string | null;
 	/** Directory containing the built web app to serve statically, when present. */
 	staticDir: string | null;
-	/** Isolated box runtime configuration. Disabled by default. */
+	/** Isolated box runtime configuration. Disabled by default. The installed executable bundles the native Microsandbox
+runtime; the host still needs KVM/hypervisor access. */
 	box: BoxManagerConfig;
 }
 
