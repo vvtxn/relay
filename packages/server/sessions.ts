@@ -6,6 +6,7 @@ import { getGitBranch, validateWorkspacePath } from "@vvtxn/relay/core/workspace
 import { attempt, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import { homeDir } from "@vvtxn/relay/core/paths.ts";
 import type { SessionHandle } from "@vvtxn/relay/core/sessions/index.ts";
+import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import type {
 	ConfigResponse,
 	CreateSessionRequest,
@@ -235,7 +236,10 @@ export function handleSendMessage(
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, BadRequestError | NotFoundError> {
 	return Effect.gen(function* () {
 		const body = yield* readJsonBody<SendMessageRequest>(request);
-		if (typeof body.content !== "string" || !body.content.trim()) {
+		const attachments = parseAttachments(body.attachments);
+		const content = typeof body.content === "string" ? body.content : "";
+		// Media-only messages are valid: the attachment is the message.
+		if (!content.trim() && attachments.length === 0) {
 			return yield* Effect.fail(new BadRequestError("Message content is required"));
 		}
 
@@ -290,13 +294,40 @@ export function handleSendMessage(
 		}
 
 		try {
-			services.runs.startMessage(sessionId, body.content, override, { clearModel });
+			services.runs.startMessage(sessionId, content, override, {
+				clearModel,
+				attachments,
+			});
 		} catch (err) {
 			if (err instanceof RunConflictError) return error(409, err.message);
 			throw err;
 		}
 		return json({ status: "started", sessionId } satisfies SendMessageResponse, 202);
 	});
+}
+
+/** Upper bound on media attached to one message. */
+const MAX_ATTACHMENTS = 10;
+const UPLOAD_ID = /^uploads\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * Validates client-supplied attachment references. Only uploads may be sent
+ * with a message; tool artifacts are produced server-side and never accepted
+ * from a client.
+ */
+function parseAttachments(raw: AttachmentRef[] | undefined): AttachmentRef[] {
+	if (!Array.isArray(raw) || raw.length === 0) return [];
+	const attachments: AttachmentRef[] = [];
+	for (const entry of raw.slice(0, MAX_ATTACHMENTS)) {
+		if (!entry || typeof entry !== "object") continue;
+		const { id, name, mime, size } = entry;
+		if (typeof id !== "string" || !UPLOAD_ID.test(id)) continue;
+		if (typeof name !== "string" || !name.trim()) continue;
+		if (typeof mime !== "string" || (!mime.startsWith("image/") && !mime.startsWith("video/"))) continue;
+		if (typeof size !== "number" || !Number.isFinite(size) || size < 0) continue;
+		attachments.push({ id, name: name.slice(0, 200), mime, size });
+	}
+	return attachments;
 }
 
 /** Normalizes a wire model override; null when absent/cleared/invalid. */

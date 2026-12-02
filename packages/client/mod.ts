@@ -34,6 +34,7 @@ export {
 } from "./session-state.ts";
 export type { SessionStatus, SessionStreamState } from "./session-state.ts";
 export type {
+	AttachmentRef,
 	ConfigResponse,
 	CreateSessionRequest,
 	CreateSessionResponse,
@@ -51,6 +52,7 @@ export type {
 	ServerEvent,
 	SessionListResponse,
 	StatusResponse,
+	UploadAttachmentResponse,
 	WorkspaceResponse,
 	WorkspacesResponse,
 } from "./protocol.ts";

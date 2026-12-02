@@ -4,6 +4,7 @@
  * Deliberately dependency-free: this module is imported by browser bundles.
  */
 
+import type { AttachmentRef } from "./artifacts.ts";
 import type { Entry } from "./sessions/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -18,6 +19,8 @@ export interface UIToolCall {
 	diff?: string;
 	/** True when the tool returned an error result. */
 	isError?: boolean;
+	/** Media produced by the tool (screenshots, recordings). */
+	artifacts?: AttachmentRef[];
 }
 
 /** A chat message as rendered by clients: user text, agent text + tool calls, or a system notice. */
@@ -25,6 +28,8 @@ export interface UIMessage {
 	role: "user" | "agent" | "system";
 	content: string;
 	toolCalls?: UIToolCall[];
+	/** Media the user attached to the message. */
+	attachments?: AttachmentRef[];
 }
 
 /** A single line of parsed unified diff output (without color assignment). */
@@ -125,7 +130,11 @@ export function entriesToUIMessages(entries: Entry[]): UIMessage[] {
 
 	for (const entry of entries) {
 		if (entry.type === "message" && entry.role === "user" && typeof entry.content === "string") {
-			messages.push({ role: "user", content: stripAttachedContext(entry.content) });
+			messages.push({
+				role: "user",
+				content: stripAttachedContext(entry.content),
+				...(entry.attachments && entry.attachments.length > 0 ? { attachments: entry.attachments } : {}),
+			});
 		} else if (entry.type === "message" && entry.role === "assistant") {
 			const hasContent = typeof entry.content === "string" && entry.content.trim();
 			const hasToolCalls = entry.toolCalls && entry.toolCalls.length > 0;
@@ -149,6 +158,7 @@ export function entriesToUIMessages(entries: Entry[]): UIMessage[] {
 				tc.output = entry.content;
 				if (entry.isError) tc.isError = true;
 				if (entry.diff) tc.diff = entry.diff;
+				if (entry.artifacts && entry.artifacts.length > 0) tc.artifacts = entry.artifacts;
 			}
 		}
 	}

@@ -106,7 +106,7 @@ export function SessionPage() {
 							canSignOut={me.data!.provider !== "local"}
 							onSignOut={() => void signOut()}
 						/>
-						<ChatView model={config.data!.model} version={VERSION} />
+						<ChatView sessionId={sessionId()} model={config.data!.model} version={VERSION} />
 						<Composer sessionId={sessionId()} defaultModel={config.data!.model} />
 						<DiffModal />
 					</AppShell>

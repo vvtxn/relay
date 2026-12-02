@@ -1,4 +1,5 @@
 import type {
+	AttachmentRef,
 	BoxListResponse,
 	BoxProfileName,
 	BoxResizeRequest,
@@ -29,6 +30,7 @@ import type {
 	SettingsResponse,
 	StatusResponse,
 	UpdateSettingsRequest,
+	UploadAttachmentResponse,
 	WorkspaceResponse,
 	WorkspacesResponse,
 	WorkspaceValidateResponse,
@@ -233,13 +235,35 @@ export class RelayClient {
 		sessionId: string,
 		content: string,
 		model?: SendMessageRequest["model"],
+		attachments?: AttachmentRef[],
 	): Promise<SendMessageResponse> {
 		return await this.post(`/api/sessions/${sessionId}/messages`, {
 			content,
 			// `null` is meaningful (clear the thread override); only `undefined`
 			// leaves the stored selection untouched.
 			...(model !== undefined ? { model } : {}),
+			...(attachments && attachments.length > 0 ? { attachments } : {}),
 		} satisfies SendMessageRequest);
+	}
+
+	/**
+	 * Upload one media file to a session. The raw bytes are the request body;
+	 * large files bypass the JSON body cap on the server side.
+	 */
+	async uploadAttachment(
+		sessionId: string,
+		input: { name: string; type: string; body: Blob | Uint8Array },
+	): Promise<UploadAttachmentResponse> {
+		const response = await this.doFetch(
+			`${this.baseUrl}/api/sessions/${sessionId}/attachments?name=${encodeURIComponent(input.name)}`,
+			{
+				method: "POST",
+				headers: { "Content-Type": input.type },
+				body: input.body as NonNullable<RequestInit["body"]>,
+			},
+		);
+		if (!response.ok) throw await this.toError(response);
+		return (await response.json()) as UploadAttachmentResponse;
 	}
 
 	async cancel(sessionId: string): Promise<StatusResponse> {

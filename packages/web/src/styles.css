@@ -868,6 +868,48 @@ body {
 }
 
 /* ------------------------------------------------------------------ */
+/* Media attachments                                                   */
+/* ------------------------------------------------------------------ */
+
+.attachments {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-top: 0.5rem;
+}
+
+.tool-panel .attachments {
+	margin-top: 0.15rem;
+}
+
+.attachment {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0;
+	max-width: min(100%, 360px);
+}
+
+.attachment img,
+.attachment video {
+	display: block;
+	max-width: 100%;
+	max-height: 260px;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 6px;
+	background: var(--relay-surface, #101010);
+	object-fit: contain;
+}
+
+.attachment figcaption {
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.72rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ */
 /* Tool calls                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -1396,6 +1438,92 @@ body {
 	align-items: center;
 	gap: 0.75rem;
 	min-width: 0;
+}
+
+.composer-attachments {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	padding-bottom: 0.15rem;
+}
+
+.composer-attachment {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	max-width: 220px;
+	padding: 0.2rem 0.35rem;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 5px;
+	background: var(--relay-surface-elevated, #181818);
+	color: var(--relay-text-muted, #c0c0c0);
+	font-size: 0.75rem;
+}
+
+.composer-attachment img {
+	width: 28px;
+	height: 28px;
+	border-radius: 3px;
+	object-fit: cover;
+}
+
+.composer-attachment-icon {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 3px;
+	background: var(--relay-border, #303030);
+	font-size: 0.7rem;
+}
+
+.composer-attachment-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.composer-attachment.uploading {
+	font-style: italic;
+	color: var(--relay-text-faint, #606060);
+}
+
+.composer-attachment-remove {
+	background: none;
+	border: none;
+	color: inherit;
+	cursor: pointer;
+	font-size: 0.95rem;
+	line-height: 1;
+	padding: 0 0.15rem;
+}
+
+.composer-attachment-remove:hover {
+	color: var(--relay-text, #f2f2f2);
+}
+
+.attach-button {
+	display: grid;
+	place-items: center;
+	width: 1.9rem;
+	height: 1.9rem;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 5px;
+	background: transparent;
+	color: var(--relay-text-muted, #c0c0c0);
+	cursor: pointer;
+	font-size: 1.1rem;
+	line-height: 1;
+}
+
+.attach-button:hover:not(:disabled) {
+	background: var(--relay-surface-elevated, #181818);
+	color: var(--relay-text, #f2f2f2);
+}
+
+.attach-button:disabled {
+	opacity: 0.4;
+	cursor: default;
 }
 
 .mention-list {

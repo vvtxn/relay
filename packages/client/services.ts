@@ -10,6 +10,7 @@
 import { Context, Data, Effect, Layer, Stream } from "effect";
 import { RelayApiError, type RelayClient, type SubscribeOptions } from "./client.ts";
 import type {
+	AttachmentRef,
 	ConfigResponse,
 	CreateSessionResponse,
 	FileListResponse,
@@ -29,6 +30,7 @@ import type {
 	SettingsResponse,
 	StatusResponse,
 	UpdateSettingsRequest,
+	UploadAttachmentResponse,
 	WorkspaceResponse,
 	WorkspacesResponse,
 	WorkspaceValidateResponse,
@@ -88,7 +90,12 @@ export interface ApiShape {
 		sessionId: string,
 		content: string,
 		model?: SendMessageRequest["model"],
+		attachments?: AttachmentRef[],
 	): Effect.Effect<SendMessageResponse, RelayError>;
+	uploadAttachment(
+		sessionId: string,
+		input: { name: string; type: string; body: Blob | Uint8Array },
+	): Effect.Effect<UploadAttachmentResponse, RelayError>;
 	cancel(sessionId: string): Effect.Effect<StatusResponse, RelayError>;
 	/** Raw SSE subscription; consumed by {@link SessionStream}. */
 	subscribe(sessionId: string, options: SubscribeOptions): AsyncIterable<ServerEvent>;
@@ -121,7 +128,9 @@ export const ApiLive = (client: RelayClient): Layer.Layer<Api> =>
 		createSession: (cwd, options) => tryRelay(() => client.createSession(cwd, options)),
 		openSession: (id) => tryRelay(() => client.openSession(id)),
 		listFiles: (sessionId) => tryRelay(() => client.listFiles(sessionId)),
-		sendMessage: (sessionId, content, model) => tryRelay(() => client.sendMessage(sessionId, content, model)),
+		sendMessage: (sessionId, content, model, attachments) =>
+			tryRelay(() => client.sendMessage(sessionId, content, model, attachments)),
+		uploadAttachment: (sessionId, input) => tryRelay(() => client.uploadAttachment(sessionId, input)),
 		cancel: (sessionId) => tryRelay(() => client.cancel(sessionId)),
 		subscribe: (sessionId, options) => client.subscribe(sessionId, options),
 	});

@@ -1,4 +1,4 @@
-import type { LlmModelSelection, UpdateSettingsRequest } from "@vvtxn/client/protocol.ts";
+import type { AttachmentRef, LlmModelSelection, UpdateSettingsRequest } from "@vvtxn/client/protocol.ts";
 import { runApi } from "./runtime.ts";
 
 export const createSession = (cwd: string, options?: { forceNew?: boolean }) =>
@@ -32,7 +32,21 @@ export const setConnection = (preset: string, apiKey: string) => runApi((api) =>
 /** Remove a preset's stored credential. */
 export const removeConnection = (preset: string) => runApi((api) => api.removeConnection(preset));
 
-export const sendMessage = (sessionId: string, content: string, model?: LlmModelSelection | null) =>
-	runApi((api) => api.sendMessage(sessionId, content, model));
+export const sendMessage = (
+	sessionId: string,
+	content: string,
+	model?: LlmModelSelection | null,
+	attachments?: AttachmentRef[],
+) => runApi((api) => api.sendMessage(sessionId, content, model, attachments));
+
+/** Upload one media file; the server stores the bytes and returns a reference. */
+export const uploadAttachment = (sessionId: string, file: File) =>
+	runApi((api) =>
+		api.uploadAttachment(sessionId, {
+			name: file.name,
+			type: file.type,
+			body: file,
+		}),
+	);
 
 export const cancelRun = (sessionId: string) => runApi((api) => api.cancel(sessionId));

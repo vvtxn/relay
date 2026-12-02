@@ -8,6 +8,7 @@ import {
 	type SessionStreamState,
 } from "@vvtxn/client/session-state.ts";
 import type { OpenSessionResponse, ServerEvent } from "@vvtxn/client/protocol.ts";
+import type { AttachmentRef } from "@vvtxn/client/protocol.ts";
 import { entriesToUIMessages } from "@vvtxn/relay/core/display.ts";
 import { fork, interrupt } from "#/api/runtime.ts";
 import { SessionStream } from "@vvtxn/client/services.ts";
@@ -50,10 +51,10 @@ export function ensureSession(id: string, session: OpenSessionResponse): void {
 }
 
 /** Optimistically append the user's message and mark the run active. */
-export function appendUserMessage(content: string): void {
+export function appendUserMessage(content: string, attachments: AttachmentRef[] = []): void {
 	commit({
 		...current,
-		messages: [...current.messages, { role: "user", content }],
+		messages: [...current.messages, { role: "user", content, ...(attachments.length > 0 ? { attachments } : {}) }],
 		running: true,
 		phase: "preparing-workspace",
 		status: { kind: "thinking" },

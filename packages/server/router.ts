@@ -57,6 +57,7 @@ import {
 } from "./sessions.ts";
 import { handleEvents } from "./sse.ts";
 import { handleListFiles } from "./files.ts";
+import { handleGetArtifact, handleUploadAttachment } from "./artifacts.ts";
 import { handleCancel } from "./cancel.ts";
 import {
 	handleRegisterWorkspace,
@@ -252,6 +253,24 @@ function withPreset<E>(
 		const preset = params.preset ?? "";
 		if (!preset) return error(404, "Not found");
 		return yield* build(preset);
+	});
+}
+
+/** Reads an artifact route's `:id`, `:kind`, and `:name` path parameters. */
+function withArtifactRoute<E>(
+	build: (
+		id: string,
+		kind: string,
+		name: string,
+	) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, HttpServerRequest.HttpServerRequest>,
+) {
+	return Effect.gen(function* () {
+		const params = yield* HttpRouter.params;
+		const id = params.id ?? "";
+		const kind = params.kind ?? "";
+		const name = params.name ?? "";
+		if (!id || !kind || !name) return error(404, "Not found");
+		return yield* build(id, kind, name);
 	});
 }
 
@@ -497,6 +516,24 @@ export function createAppLayer(services: ServerServices) {
 				"/api/sessions/:id/files",
 				respond(authenticated(services, (rs) => withSessionId((id) => handleListFiles(rs, id)))),
 			);
+			yield* router.add(
+				"POST",
+				"/api/sessions/:id/attachments",
+				respond(
+					authenticated(services, (rs) =>
+						withSessionId((id) => withRequest((request) => handleUploadAttachment(rs, id, request))),
+					),
+				),
+			);
+			yield* router.add(
+				"GET",
+				"/api/sessions/:id/artifacts/:kind/:name",
+				respond(
+					authenticated(services, (rs) =>
+						withArtifactRoute((id, kind, name) => handleGetArtifact(rs, id, kind, name)),
+					),
+				),
+			);
 
 			// Boxes are first-class pooled compute workers; their lifecycle is
 			// independent of any thread.
@@ -557,7 +594,7 @@ export function createAppLayer(services: ServerServices) {
 								return error(403, "Cross-origin request rejected");
 							}
 							const sessionMatch = url.pathname.match(
-								/^\/api\/sessions\/([^/]+)(?:\/(messages|cancel|events|files))?$/,
+								/^\/api\/sessions\/([^/]+)(?:\/(messages|cancel|events|files|attachments|artifacts))?/,
 							);
 							if (sessionMatch) return error(405, "Method not allowed");
 							return error(404, "Not found");

@@ -1,5 +1,6 @@
 import { Data, Effect } from "effect";
 import type { JsonSchema, ToolDefinition } from "#/api/types.ts";
+import type { AttachmentRef } from "#/core/artifacts.ts";
 
 // ---------------------------------------------------------------------------
 // Tool result
@@ -15,6 +16,8 @@ export interface ToolResult {
 		diff?: string;
 		/** Cost accumulated by nested agent work (the `delegate` tool) */
 		cost?: number;
+		/** Media files produced by the tool (screenshots, recordings). */
+		artifacts?: AttachmentRef[];
 	};
 }
 

@@ -11,6 +11,7 @@ import { entriesToMessages, type SessionHandle, stripAttachedContext } from "@vv
 import { type AgentEvent, run } from "@vvtxn/relay/core/agent.ts";
 import { attempt, causeMessage, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import { buildSystemPrompt } from "@vvtxn/relay/core/prompts.ts";
+import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import type { RunPhase, RunStateEvent, RunSummary, ServerEvent } from "@vvtxn/client/protocol.ts";
 import type { LlmModelSelection } from "@vvtxn/relay/core/llm-presets.ts";
 import type { ServerConfig } from "./config.ts";
@@ -299,7 +300,7 @@ export class RunManager {
 		sessionId: string,
 		content: string,
 		model: LlmModelSelection | null = null,
-		options: { clearModel?: boolean } = {},
+		options: { clearModel?: boolean; attachments?: AttachmentRef[] } = {},
 	): void {
 		const session = this.ensureSession(sessionId);
 		if (session.run) throw new RunConflictError(sessionId);
@@ -319,7 +320,16 @@ export class RunManager {
 		// The slot is claimed synchronously (above); the run itself executes on
 		// its own fiber.
 		const fiber = Effect.runFork(
-			this.runProgram(sessionId, content, model, options.clearModel === true, runId, ref, abort),
+			this.runProgram(
+				sessionId,
+				content,
+				model,
+				options.clearModel === true,
+				options.attachments ?? [],
+				runId,
+				ref,
+				abort,
+			),
 		);
 		session.run = { runId, startedAt, ref, fiber, abort };
 		this.publish(sessionId, { type: "run_status", runId, phase: "preparing-workspace" });
@@ -330,6 +340,7 @@ export class RunManager {
 		content: string,
 		modelOverride: LlmModelSelection | null,
 		clearModel: boolean,
+		attachments: AttachmentRef[],
 		runId: string,
 		runRef: Ref.Ref<RunState>,
 		abort: AbortController,
@@ -445,7 +456,12 @@ export class RunManager {
 			const execute = Effect.gen(function* () {
 				// Expand @mentions against the session workspace, persist the stripped version
 				const expanded = yield* attempt(() => expandMentions(content, cwd));
-				yield* handle.append({ type: "message", role: "user", content: stripAttachedContext(expanded) });
+				yield* handle.append({
+					type: "message",
+					role: "user",
+					content: stripAttachedContext(expanded),
+					...(attachments.length > 0 ? { attachments } : {}),
+				});
 				// The switch notice follows the user's message in the transcript (the
 				// client renders it optimistically before the run exists).
 				if (selection) {
@@ -678,6 +694,7 @@ export class RunManager {
 								content: tr.content ?? "",
 								...(result?.isError ? { isError: true } : {}),
 								...(result?.meta?.diff ? { diff: result.meta.diff } : {}),
+								...(result?.meta?.artifacts?.length ? { artifacts: result.meta.artifacts } : {}),
 							});
 						}
 					}

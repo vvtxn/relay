@@ -16,4 +16,9 @@ export const serverUrl = readStoredServerUrl();
 /** Human-readable server location for errors and settings. */
 export const serverLabel = serverUrl || globalThis.location?.origin || "same origin";
 
+/** Prefix a server-relative path (artifact URLs) with the configured origin. */
+export function absoluteUrl(path: string): string {
+	return serverUrl ? `${serverUrl}${path}` : path;
+}
+
 export const client = new RelayClient({ baseUrl: serverUrl, fetch: browserFetch });

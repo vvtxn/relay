@@ -4,6 +4,9 @@ export type { AgentConfig, AgentEvent } from "./agent.ts";
 export { runAgentLoop } from "./runner.ts";
 export type { RunnerCallbacks } from "./runner.ts";
 
+export { attachmentUrl, isVideoAttachment } from "./artifacts.ts";
+export type { AttachmentRef } from "./artifacts.ts";
+
 export {
 	createUIToolCall,
 	diffStats,

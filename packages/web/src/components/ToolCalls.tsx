@@ -7,6 +7,7 @@ import {
 	type UIToolCall,
 } from "@vvtxn/relay/core/display.ts";
 import { openDiffPreview } from "#/state/diff-preview.ts";
+import { Attachments } from "./Attachments.tsx";
 import { DiffBlock } from "./DiffBlock.tsx";
 
 /**
@@ -20,18 +21,20 @@ import { DiffBlock } from "./DiffBlock.tsx";
 /** `path:line:content`, as emitted by rg/grep with line numbers. */
 const GREP_MATCH = /^(.*?):(\d+):(.*)$/;
 
-export function ToolCalls(props: { toolCalls: UIToolCall[] }) {
+export function ToolCalls(props: { toolCalls: UIToolCall[]; sessionId: string }) {
 	return (
 		<div class="tool-panel">
-			<For each={props.toolCalls}>{(tool) => <ToolCall tool={tool} />}</For>
+			<For each={props.toolCalls}>{(tool) => <ToolCall tool={tool} sessionId={props.sessionId} />}</For>
 		</div>
 	);
 }
 
-function ToolCall(props: { tool: UIToolCall }) {
+function ToolCall(props: { tool: UIToolCall; sessionId: string }) {
 	const tool = () => props.tool;
 	const pending = () => isPendingToolCall(tool());
-	const hasDetails = () => tool().diff !== undefined || (!pending() && tool().output.length > 0);
+	const artifacts = () => tool().artifacts ?? [];
+	const hasDetails = () =>
+		tool().diff !== undefined || artifacts().length > 0 || (!pending() && tool().output.length > 0);
 	const [expanded, setExpanded] = createSignal(false);
 
 	// A diff replaces the textual result message; show whichever exists.
@@ -84,6 +87,10 @@ function ToolCall(props: { tool: UIToolCall }) {
 					)}
 				</Show>
 			</div>
+			{/* Proof-of-work media stays visible without expanding the row. */}
+			<Show when={artifacts().length > 0}>
+				<Attachments sessionId={props.sessionId} attachments={artifacts()} />
+			</Show>
 			<Show when={expanded()}>
 				<div class="tool-call-details">
 					<Show when={tool().diff}>{(diff) => <DiffBlock diff={diff()} />}</Show>
@@ -109,6 +116,11 @@ function ResultBadge(props: { tool: UIToolCall }): JSX.Element {
 					<span class="badge-add">+{stats.adds}</span> <span class="badge-del">−{stats.deletes}</span>
 				</span>
 			);
+		}
+
+		if (tool.artifacts && tool.artifacts.length > 0) {
+			const count = tool.artifacts.length;
+			return <span class="tool-call-badge">{count === 1 ? "1 media" : `${count} media`}</span>;
 		}
 
 		const stat = toolCallStat(tool);

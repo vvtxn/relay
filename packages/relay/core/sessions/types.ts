@@ -1,5 +1,6 @@
 import type { Effect } from "effect";
 import type { ToolCall } from "#/api/types.ts";
+import type { AttachmentRef } from "#/core/artifacts.ts";
 import type { LlmModelSelection } from "../llm-presets.ts";
 import type { StoreError } from "../effect.ts";
 
@@ -34,6 +35,8 @@ export interface MessageEntry extends EntryBase {
 	role: "user" | "assistant";
 	content: string | null;
 	toolCalls?: ToolCall[];
+	/** Media the user attached to this message. */
+	attachments?: AttachmentRef[];
 }
 
 export interface ToolResultEntry extends EntryBase {
@@ -44,6 +47,8 @@ export interface ToolResultEntry extends EntryBase {
 	isError?: boolean;
 	/** Unified diff from file-editing tools, so reloaded transcripts can still show the change. */
 	diff?: string;
+	/** Media produced by the tool (screenshots, recordings), so reloaded transcripts keep them. */
+	artifacts?: AttachmentRef[];
 }
 
 /** Transcript record of a per-thread model switch. */

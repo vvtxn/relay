@@ -6,7 +6,7 @@ import { RelayAnimation } from "./RelayAnimation.tsx";
 
 const NEAR_BOTTOM_PX = 64;
 
-export function ChatView(props: { model: string; version: string }) {
+export function ChatView(props: { sessionId: string; model: string; version: string }) {
 	let scrollRef: HTMLDivElement | undefined;
 	const messages = createMemo(() => viewMessages(streamState()));
 	const [stuck, setStuck] = createSignal(true);
@@ -54,7 +54,7 @@ export function ChatView(props: { model: string; version: string }) {
 						</div>
 					}
 				>
-					<For each={messages()}>{(msg) => <MessageView msg={msg} />}</For>
+					<For each={messages()}>{(msg) => <MessageView sessionId={props.sessionId} msg={msg} />}</For>
 				</Show>
 			</div>
 			<Show when={!stuck()}>

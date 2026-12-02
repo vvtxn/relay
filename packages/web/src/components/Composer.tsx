@@ -1,13 +1,16 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query";
+import { attachmentUrl, type AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import type { LlmModelSelection } from "@vvtxn/client/protocol.ts";
 import type { SessionStreamState } from "@vvtxn/client/session-state.ts";
+import { absoluteUrl } from "#/api/client.ts";
 import { filesQuery } from "#/api/queries.ts";
-import { cancelRun, sendMessage } from "#/api/mutations.ts";
+import { cancelRun, sendMessage, uploadAttachment } from "#/api/mutations.ts";
 import { appendError, appendUserMessage, setRunning, setThreadModel, streamState } from "#/state/session.ts";
 import { ModelSelector } from "#/components/ModelSelector.tsx";
 
 const MAX_FILE_HITS = 10;
+const MAX_ATTACHMENTS = 10;
 
 export function Composer(props: { sessionId: string; defaultModel: string }) {
 	const queryClient = useQueryClient();
@@ -15,10 +18,14 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 	const [mentionStart, setMentionStart] = createSignal(-1);
 	const [mentionQuery, setMentionQuery] = createSignal("");
 	const [highlight, setHighlight] = createSignal(0);
+	const [attachments, setAttachments] = createSignal<AttachmentRef[]>([]);
+	const [uploading, setUploading] = createSignal(0);
 	let textRef: HTMLTextAreaElement | undefined;
+	let fileRef: HTMLInputElement | undefined;
 
 	const running = () => streamState().running;
 	const mentionOpen = () => mentionStart() >= 0;
+	const canSend = () => (value().trim().length > 0 || attachments().length > 0) && uploading() === 0;
 
 	// The mention picker is the only consumer. Keeping the query disabled until
 	// it opens matters for performance: Solid holds a route transition open
@@ -27,8 +34,8 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 	const files = useQuery(() => ({ ...filesQuery(props.sessionId), enabled: mentionOpen() }));
 
 	const send = useMutation(() => ({
-		mutationFn: (input: { content: string; model: LlmModelSelection | null }) =>
-			sendMessage(props.sessionId, input.content, input.model),
+		mutationFn: (input: { content: string; model: LlmModelSelection | null; attachments: AttachmentRef[] }) =>
+			sendMessage(props.sessionId, input.content, input.model, input.attachments),
 		onError: (error) => {
 			setRunning(false);
 			appendError(error instanceof Error ? error.message : String(error));
@@ -53,15 +60,18 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 
 	function submit(): void {
 		const content = value();
-		if (!content.trim() || running()) return;
+		const pending = attachments();
+		if ((!content.trim() && pending.length === 0) || running() || uploading() > 0) return;
 		setValue("");
+		setAttachments([]);
 		closeMentions();
-		appendUserMessage(content);
+		appendUserMessage(content, pending);
 		// Always send the thread selection: `null` clears the sticky override and
 		// keeps the thread following the account default.
 		const model = streamState().model;
 		send.mutate({
 			content,
+			attachments: pending,
 			model: model
 				? {
 						preset: model.preset,
@@ -70,6 +80,35 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 					}
 				: null,
 		});
+	}
+
+	function removeAttachment(id: string): void {
+		setAttachments((current) => current.filter((attachment) => attachment.id !== id));
+	}
+
+	/** Uploads the selected files and queues their references for the next message. */
+	async function addFiles(files: FileList | null): Promise<void> {
+		if (!files) return;
+		for (const file of Array.from(files)) {
+			if (attachments().length + uploading() >= MAX_ATTACHMENTS) {
+				appendError(`A message can carry at most ${MAX_ATTACHMENTS} attachments.`);
+				break;
+			}
+			if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+				appendError(`"${file.name}" is not an image or video.`);
+				continue;
+			}
+			setUploading((count) => count + 1);
+			try {
+				const response = await uploadAttachment(props.sessionId, file);
+				setAttachments((current) => [...current, response.attachment]);
+			} catch (error) {
+				appendError(error instanceof Error ? error.message : String(error));
+			} finally {
+				setUploading((count) => count - 1);
+			}
+		}
+		if (fileRef) fileRef.value = "";
 	}
 
 	function closeMentions(): void {
@@ -168,6 +207,38 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 				</div>
 			</Show>
 			<div class="composer-box">
+				<Show when={attachments().length > 0 || uploading() > 0}>
+					<div class="composer-attachments">
+						<For each={attachments()}>
+							{(attachment) => (
+								<div class="composer-attachment" title={attachment.name}>
+									<Show
+										when={attachment.mime.startsWith("image/")}
+										fallback={<span class="composer-attachment-icon">▶</span>}
+									>
+										<img
+											src={absoluteUrl(attachmentUrl(props.sessionId, attachment))}
+											alt=""
+											loading="lazy"
+										/>
+									</Show>
+									<span class="composer-attachment-name">{attachment.name}</span>
+									<button
+										type="button"
+										class="composer-attachment-remove"
+										aria-label={`Remove ${attachment.name}`}
+										onClick={() => removeAttachment(attachment.id)}
+									>
+										×
+									</button>
+								</div>
+							)}
+						</For>
+						<Show when={uploading() > 0}>
+							<span class="composer-attachment uploading">Uploading…</span>
+						</Show>
+					</div>
+				</Show>
 				<textarea
 					ref={textRef}
 					class="composer-input"
@@ -180,6 +251,23 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 				/>
 				<div class="composer-actions">
 					<div class="composer-actions-left">
+						<input
+							ref={fileRef}
+							type="file"
+							accept="image/*,video/*"
+							multiple
+							style={{ display: "none" }}
+							onChange={(event) => void addFiles(event.currentTarget.files)}
+						/>
+						<button
+							type="button"
+							class="attach-button"
+							title="Attach image or video"
+							disabled={running()}
+							onClick={() => fileRef?.click()}
+						>
+							+
+						</button>
 						<ModelSelector
 							current={streamState().model}
 							defaultModel={props.defaultModel}
@@ -199,13 +287,15 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 							}}
 						/>
 						<span class="composer-hint">
-							{streamState().running ? statusLabel(streamState()) : "Enter to send • @ for files"}
+							{streamState().running
+								? statusLabel(streamState())
+								: "Enter to send • @ for files • + to attach"}
 						</span>
 					</div>
 					<Show
 						when={running()}
 						fallback={
-							<button type="button" class="btn primary" disabled={!value().trim()} onClick={submit}>
+							<button type="button" class="btn primary" disabled={!canSend()} onClick={submit}>
 								Send
 							</button>
 						}

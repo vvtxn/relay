@@ -66,6 +66,9 @@ export { runAgentLoop } from "./core/runner.ts";
 export type { RunnerCallbacks } from "./core/runner.ts";
 
 // Display utilities
+export { attachmentUrl, isVideoAttachment } from "./core/artifacts.ts";
+export type { AttachmentRef } from "./core/artifacts.ts";
+
 export {
 	abbreviateHome,
 	createUIToolCall,

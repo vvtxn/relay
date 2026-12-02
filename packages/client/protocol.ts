@@ -13,6 +13,7 @@ import type {
 	SessionSummary,
 	WorkspaceSummary,
 } from "@vvtxn/relay/core/sessions/index.ts";
+import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import type { WorkspaceRejection } from "@vvtxn/relay/core/workspace.ts";
 import type { ToolResult } from "@vvtxn/relay/core/tools/index.ts";
 import type { ProviderKind, Usage } from "@vvtxn/relay/api/types.ts";
@@ -25,6 +26,7 @@ import type {
 } from "@vvtxn/relay/core/llm-presets.ts";
 
 export type { RunPhase, SessionSummary };
+export type { AttachmentRef };
 export type { LlmDefaults, LlmModelOption, LlmModelSelection, LlmPreset, LlmSelection };
 
 // ---------------------------------------------------------------------------
@@ -313,6 +315,12 @@ export interface FileListResponse {
 export interface SendMessageRequest {
 	content: string;
 	/**
+	 * Media uploaded to this session (`POST /api/sessions/:id/attachments`)
+	 * that belongs to this message. The bytes stay server-side; clients and
+	 * transcripts only carry the reference.
+	 */
+	attachments?: AttachmentRef[];
+	/**
 	 * Override the thread's model for this message. The selection sticks to the
 	 * session (and to its persisted header) until changed again. `null` clears
 	 * the thread override so the account default applies again.
@@ -323,6 +331,15 @@ export interface SendMessageRequest {
 export interface SendMessageResponse {
 	status: "started";
 	sessionId: string;
+}
+
+/**
+ * Upload a media file for one session. The request body is the raw file bytes;
+ * the display name travels in the `name` query parameter and the MIME type in
+ * `Content-Type`.
+ */
+export interface UploadAttachmentResponse {
+	attachment: AttachmentRef;
 }
 
 export interface StatusResponse {

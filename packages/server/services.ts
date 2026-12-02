@@ -26,6 +26,7 @@ import type { LlmModelSelection } from "@vvtxn/relay/core/llm-presets.ts";
 import { getLlmPreset } from "@vvtxn/relay/core/llm-presets.ts";
 import { DatabaseSessionStore } from "@vvtxn/relay/core/sessions/index.ts";
 import type { ServerConfig } from "./config.ts";
+import { removeSessionArtifacts } from "./artifacts.ts";
 import { createRunLlm } from "./llm.ts";
 import { refreshOAuthCredential } from "./oauth.ts";
 import { RunManager } from "./run.ts";
@@ -312,6 +313,7 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 			// active run is never removed.
 			sessionStore.onPruned = (sessionIds) => {
 				const removable = new Set(sessionIds.filter((sessionId) => !runs.isRunning(sessionId)));
+				for (const sessionId of sessionIds) removeSessionArtifacts(serverConfig.dataDir, sessionId);
 				if (removable.size > 0) {
 					void Effect.runPromise(workspaces.removeSessions(removable)).catch((error: unknown) => {
 						console.warn("relay workspace: could not remove pruned sessions:", error);

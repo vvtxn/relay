@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	rmdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { Effect } from "effect";
 import { BoxError, toBoxError } from "./errors.ts";
@@ -45,6 +54,28 @@ function isPathInside(child: string, parent: string): boolean {
 
 function digest(value: string): string {
 	return createHash("sha256").update(value).digest("hex").slice(0, 16);
+}
+
+/**
+ * Session workspaces collect run artifacts under `.relay/` (screenshots and
+ * recordings written by tools). Keep that directory out of `git status` and
+ * out of accidental commits without touching the project's own `.gitignore`.
+ */
+function excludeRelayDir(workspace: string): void {
+	const gitDir = join(workspace, ".git");
+	if (!existsSync(gitDir)) return;
+	const infoDir = join(gitDir, "info");
+	mkdirSync(infoDir, { recursive: true });
+	const excludePath = join(infoDir, "exclude");
+	let current = "";
+	try {
+		current = readFileSync(excludePath, "utf8");
+	} catch {
+		// No exclude file yet; the append creates it.
+	}
+	const entries = current.split("\n").map((line) => line.trim());
+	if (entries.includes(".relay/") || entries.includes(".relay")) return;
+	appendFileSync(excludePath, `${current && !current.endsWith("\n") ? "\n" : ""}.relay/\n`);
 }
 
 /** Per-project root mounted at /workspace inside every box in the pool. */
@@ -148,6 +179,7 @@ class WorkspaceManagerImpl implements WorkspaceManager {
 		};
 		if (existsSync(hostPath)) {
 			await configureGitRemotes(hostPath);
+			excludeRelayDir(hostPath);
 			this.writeMarker(workspace);
 			this.index.set(input.sessionId, workspace);
 			return workspace;
@@ -160,6 +192,7 @@ class WorkspaceManagerImpl implements WorkspaceManager {
 			mkdirSync(projectRoot, { recursive: true, mode: 0o700 });
 			cleanupTempWorkspaces(projectRoot);
 			await prepareWorkspace(input.projectCwd, projectRoot, hostPath, input.exclude);
+			excludeRelayDir(hostPath);
 			this.writeMarker(workspace);
 			this.index.set(input.sessionId, workspace);
 		});
