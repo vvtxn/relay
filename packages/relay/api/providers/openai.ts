@@ -35,9 +35,11 @@ interface OpenAIToolCall {
 	};
 }
 
+type OpenAIContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 interface OpenAIMessage {
 	role: string;
-	content: string;
+	content: string | OpenAIContentPart[];
 	tool_calls?: OpenAIToolCall[];
 	tool_call_id?: string;
 	name?: string;
@@ -190,6 +192,18 @@ function toOpenAIMessages(messages: Message[]): OpenAIMessage[] {
 				...(msg.toolCallId ? { tool_call_id: msg.toolCallId } : {}),
 				...(msg.name ? { name: msg.name } : {}),
 			};
+		}
+
+		if (msg.role === "user" && msg.images?.length) {
+			const content: OpenAIContentPart[] = [];
+			if (msg.content) content.push({ type: "text", text: msg.content });
+			for (const image of msg.images) {
+				content.push({
+					type: "image_url",
+					image_url: { url: `data:${image.mime};base64,${image.data}` },
+				});
+			}
+			return { role: "user", content };
 		}
 
 		return { role: msg.role, content: msg.content ?? "" };

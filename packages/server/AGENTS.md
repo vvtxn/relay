@@ -29,6 +29,8 @@ server/
 ├── cancel.ts        # /api/sessions/:id/cancel handler
 ├── sse.ts           # GET /api/sessions/:id/events (snapshot + live stream + heartbeat)
 ├── files.ts         # GET /api/sessions/:id/files (project file listing for @-mentions)
+├── artifacts.ts     # Upload + artifact streaming routes
+├── artifact-store.ts # Upload/artifact storage paths, vision image loading
 ├── workspace.ts     # /api/workspace(s) routes
 ├── llm.ts           # selection resolution, provider construction, custom-URL validation
 ├── models.ts        # GET /api/models (cached live catalog + curated fallback)
@@ -104,6 +106,10 @@ Owns active runs, one per session:
   and published as `model_changed` so every client's selector follows. `SendMessageRequest.model: null` clears the
   sticky selection (back to the account default). The transcript entry is written after the user's message, matching
   the optimistic order clients render while the run streams.
+- User image attachments are hydrated from the session's upload store into base64 image parts for vision input before
+  each provider call (max 20 distinct images, 4 MiB each, png/jpeg/gif/webp). Videos and unsupported or oversized
+  images are replaced by transcript notes, because no provider accepts video input; tool-produced screenshots stay
+  display-only for now.
 
 ### Sessions
 
@@ -250,6 +256,8 @@ starting": it adopts a healthy winner, otherwise it reports the bind error. The 
 | `/api/sessions`              | POST   | Create session (`forceNew` skips empty reuse)         |
 | `/api/sessions/:id`          | GET    | Open (header, entries, tokens, cost, branch, running) |
 | `/api/sessions/:id/messages` | POST   | Submit user message (starts a run)                    |
+| `/api/sessions/:id/attachments` | POST | Upload one image/video for the session (raw body)   |
+| `/api/sessions/:id/artifacts/:kind/:name` | GET | Stream a stored upload or workspace artifact  |
 | `/api/sessions/:id/cancel`   | POST   | Abort active run                                      |
 | `/api/sessions/:id/events`   | GET    | SSE stream                                            |
 | `/api/sessions/:id/files`    | GET    | Project file listing                                  |

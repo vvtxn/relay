@@ -186,7 +186,13 @@ function toResponsesInput(messages: Message[]): unknown[] {
 				input.push({
 					type: "message",
 					role: "user",
-					content: [{ type: "input_text", text: message.content ?? "" }],
+					content: [
+						...(message.content ? [{ type: "input_text", text: message.content }] : []),
+						...(message.images ?? []).map((image) => ({
+							type: "input_image",
+							image_url: `data:${image.mime};base64,${image.data}`,
+						})),
+					],
 				});
 				break;
 			case "assistant": {

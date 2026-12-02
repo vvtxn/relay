@@ -182,6 +182,7 @@ export type {
 	CompletionRequest,
 	CompletionResult,
 	FinishReason,
+	ImagePart,
 	JsonSchema,
 	LLMProvider,
 	LLMStreamEvent,

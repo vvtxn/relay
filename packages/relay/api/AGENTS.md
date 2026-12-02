@@ -44,6 +44,7 @@ interface Message {
 	toolCalls?: ToolCall[]; // { id, name, arguments } with JSON text arguments
 	toolCallId?: string;    // tool results
 	name?: string;          // tool results
+	images?: ImagePart[];   // user vision input: { mime, data } base64, adapter-mapped
 }
 ```
 

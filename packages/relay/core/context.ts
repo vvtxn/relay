@@ -7,6 +7,8 @@ import type { Message } from "#/api/types.ts";
 const CHARS_PER_TOKEN = 4;
 const MESSAGE_OVERHEAD = 8;
 const COMPLETION_HEADROOM = 16_000;
+/** Provider-neutral per-image estimate for context budgeting (images are billed by area). */
+const IMAGE_TOKENS = 1_500;
 
 export const COMPLETION_TOKEN_LIMIT = 16_384;
 
@@ -18,6 +20,7 @@ export function estimateMessageTokens(message: Message): number {
 	let tokens = MESSAGE_OVERHEAD;
 	if (message.content) tokens += estimateTokens(message.content);
 	if (message.name) tokens += estimateTokens(message.name);
+	if (message.images?.length) tokens += message.images.length * IMAGE_TOKENS;
 	if (message.toolCalls) {
 		for (const tc of message.toolCalls) {
 			tokens += estimateTokens(tc.name) + estimateTokens(tc.arguments);
@@ -121,9 +124,12 @@ function turnToSummary(turn: Turn): Message {
 	const parts: string[] = [];
 
 	for (const msg of turn.messages) {
-		if (msg.role === "user" && msg.content) {
-			const preview = msg.content.slice(0, 200).replace(/\n/g, " ");
-			parts.push(`User: ${preview}${msg.content.length > 200 ? "…" : ""}`);
+		if (msg.role === "user" && (msg.content || msg.images?.length)) {
+			const preview = (msg.content ?? "").slice(0, 200).replace(/\n/g, " ");
+			const imageNote = msg.images?.length
+				? ` [${msg.images.length} image${msg.images.length === 1 ? "" : "s"}]`
+				: "";
+			parts.push(`User: ${preview}${preview.length >= 200 ? "…" : ""}${imageNote}`);
 		} else if (msg.role === "assistant") {
 			if (msg.toolCalls?.length) {
 				const names = msg.toolCalls.map((tc) => tc.name).join(", ");

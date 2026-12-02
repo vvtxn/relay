@@ -45,7 +45,20 @@ interface AnthropicToolResultBlock {
 	is_error?: boolean;
 }
 
-type AnthropicContentBlock = AnthropicTextBlock | AnthropicToolUseBlock | AnthropicToolResultBlock;
+interface AnthropicImageBlock {
+	type: "image";
+	source: {
+		type: "base64";
+		media_type: string;
+		data: string;
+	};
+}
+
+type AnthropicContentBlock =
+	| AnthropicTextBlock
+	| AnthropicToolUseBlock
+	| AnthropicToolResultBlock
+	| AnthropicImageBlock;
 
 interface AnthropicMessage {
 	role: "user" | "assistant";
@@ -209,7 +222,20 @@ function toAnthropicMessages(messages: Message[]): AnthropicMessage[] {
 		if (message.role === "user") {
 			flushMissingToolResults();
 			const content = message.content?.trim();
-			if (content) result.push({ role: "user", content });
+			const images = message.images ?? [];
+			if (images.length > 0) {
+				const blocks: AnthropicContentBlock[] = [];
+				if (content) blocks.push({ type: "text", text: content });
+				for (const image of images) {
+					blocks.push({
+						type: "image",
+						source: { type: "base64", media_type: image.mime, data: image.data },
+					});
+				}
+				result.push({ role: "user", content: blocks });
+			} else if (content) {
+				result.push({ role: "user", content });
+			}
 			continue;
 		}
 

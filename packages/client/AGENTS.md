@@ -30,7 +30,10 @@ info, identity
 exposes the server's `provider` and `model`), workspace, sessions CRUD, files, boxes, and subscription OAuth
 (`OAuthStartResponse`, paste completion, connection management). `SendMessageRequest` accepts an optional
 `model: LlmModelSelection | null` that overrides the thread's model for that message and sticks to the session;
-`null` clears the override so the account default applies again.
+`null` clears the override so the account default applies again. It also accepts optional `attachments:
+AttachmentRef[]` (`{ id, name, mime, size }`) referencing files uploaded through
+`POST /api/sessions/:id/attachments`; the bytes stay server-side and clients render them from
+`GET /api/sessions/:id/artifacts/:kind/:name`.
 `ServerEvent` mirrors the agent runner callbacks 1:1 plus server lifecycle events: `run_state` snapshots (run id,
 phase, draft, box id, queue position), `run_status` phase transitions, `model_changed` (sticky model switch),
 `run_finished`. `RunSummary`/`RunListResponse` back `GET /api/runs`, and `SessionSummary` carries optional

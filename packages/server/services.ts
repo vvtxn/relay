@@ -26,7 +26,7 @@ import type { LlmModelSelection } from "@vvtxn/relay/core/llm-presets.ts";
 import { getLlmPreset } from "@vvtxn/relay/core/llm-presets.ts";
 import { DatabaseSessionStore } from "@vvtxn/relay/core/sessions/index.ts";
 import type { ServerConfig } from "./config.ts";
-import { removeSessionArtifacts } from "./artifacts.ts";
+import { removeSessionArtifacts } from "./artifact-store.ts";
 import { createRunLlm } from "./llm.ts";
 import { refreshOAuthCredential } from "./oauth.ts";
 import { RunManager } from "./run.ts";

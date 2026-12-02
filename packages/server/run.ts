@@ -7,16 +7,23 @@ import { isPreparedBoxImage } from "@vvtxn/box/images.ts";
 import { clampBoxSettings, profileForSettings } from "@vvtxn/box/profiles.ts";
 import { createDelegateTool, createToolRegistry, createWorkspaceTools } from "@vvtxn/relay/core/tools/index.ts";
 import { expandMentions, validateWorkspacePath } from "@vvtxn/relay/core/workspace.ts";
-import { entriesToMessages, type SessionHandle, stripAttachedContext } from "@vvtxn/relay/core/sessions/index.ts";
+import {
+	entriesToMessages,
+	type Entry,
+	type SessionHandle,
+	stripAttachedContext,
+} from "@vvtxn/relay/core/sessions/index.ts";
 import { type AgentEvent, run } from "@vvtxn/relay/core/agent.ts";
 import { attempt, causeMessage, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import { buildSystemPrompt } from "@vvtxn/relay/core/prompts.ts";
 import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
+import type { ImagePart } from "@vvtxn/relay/api/types.ts";
 import type { RunPhase, RunStateEvent, RunSummary, ServerEvent } from "@vvtxn/client/protocol.ts";
 import type { LlmModelSelection } from "@vvtxn/relay/core/llm-presets.ts";
 import type { ServerConfig } from "./config.ts";
 import { createBoxBashTool, createBoxTool } from "./box-tools.ts";
 import { createBrowserTool } from "./browser-tool.ts";
+import { loadUploadImage, MAX_MODEL_IMAGES } from "./artifact-store.ts";
 import { createSandboxProvider, type RunWorkspace, type SandboxProvider } from "./sandbox.ts";
 import type { RunLlm } from "./llm.ts";
 
@@ -356,6 +363,24 @@ export class RunManager {
 		const handleEvent = (event: AgentEvent): Effect.Effect<void, Error> =>
 			this.handleAgentEvent(sessionId, runRef, abort, event);
 
+		/** Loads base64 image parts for every user message that carried uploads. */
+		const loadImageParts = (entries: Entry[]): Effect.Effect<ReadonlyMap<string, ImagePart>, Error> =>
+			Effect.gen(function* () {
+				const refs = new Map<string, AttachmentRef>();
+				for (const entry of entries) {
+					if (entry.type !== "message" || entry.role !== "user") continue;
+					for (const ref of entry.attachments ?? []) {
+						if (ref.mime.startsWith("image/")) refs.set(ref.id, ref);
+					}
+				}
+				const images = new Map<string, ImagePart>();
+				for (const ref of [...refs.values()].slice(0, MAX_MODEL_IMAGES)) {
+					const image = yield* attempt(() => loadUploadImage(config.dataDir, sessionId, ref));
+					if (image) images.set(ref.id, image);
+				}
+				return images;
+			});
+
 		const runLoop = Effect.gen(function* () {
 			const session = getSession();
 			const handle = session?.handle;
@@ -481,7 +506,9 @@ export class RunManager {
 						...(selection.contextTokens !== undefined ? { contextTokens: selection.contextTokens } : {}),
 					});
 				}
-				const messages = entriesToMessages(handle.getEntries());
+				const entries = handle.getEntries();
+				const imageParts = yield* loadImageParts(entries);
+				const messages = entriesToMessages(entries, imageParts);
 
 				// The LLM sees the expanded content for the latest user message
 				for (let i = messages.length - 1; i >= 0; i--) {

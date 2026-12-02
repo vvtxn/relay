@@ -2,7 +2,7 @@ import type { Effect } from "effect";
 import { createReadStream } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Message } from "#/api/types.ts";
+import type { ImagePart, Message } from "#/api/types.ts";
 import { storeEffect, type StoreError } from "../effect.ts";
 import type { LlmModelSelection } from "../llm-presets.ts";
 import { normalizeEntry } from "./normalize.ts";
@@ -45,14 +45,32 @@ async function readSession(path: string): Promise<Session> {
 // Entry → Message conversion
 // ---------------------------------------------------------------------------
 
-function entryToMessage(entry: Entry): Message | null {
+function entryToMessage(entry: Entry, images?: ReadonlyMap<string, ImagePart>): Message | null {
 	switch (entry.type) {
-		case "message":
+		case "message": {
+			const attached: ImagePart[] = [];
+			const notes: string[] = [];
+			for (const attachment of entry.attachments ?? []) {
+				const image = images?.get(attachment.id);
+				if (image) {
+					attached.push(image);
+				} else if (attachment.mime.startsWith("image/")) {
+					notes.push(`[Attached image not sent: ${attachment.name}]`);
+				} else {
+					notes.push(
+						`[Attached ${attachment.mime.startsWith("video/") ? "video" : "file"}: ${attachment.name}]`,
+					);
+				}
+			}
+			const content =
+				notes.length > 0 ? [entry.content ?? "", ...notes].filter(Boolean).join("\n\n") : entry.content;
 			return {
 				role: entry.role,
-				content: entry.content,
+				content,
 				...(entry.toolCalls?.length && { toolCalls: entry.toolCalls }),
+				...(attached.length > 0 && { images: attached }),
 			};
+		}
 		case "tool_result":
 			return {
 				role: "tool",
@@ -66,10 +84,10 @@ function entryToMessage(entry: Entry): Message | null {
 }
 
 /** Convert session entries into the Message[] format expected by the LLM provider. */
-export function entriesToMessages(entries: Entry[]): Message[] {
+export function entriesToMessages(entries: Entry[], images?: ReadonlyMap<string, ImagePart>): Message[] {
 	const messages: Message[] = [];
 	for (const entry of entries) {
-		const message = entryToMessage(entry);
+		const message = entryToMessage(entry, images);
 		if (message) messages.push(message);
 	}
 	return messages;

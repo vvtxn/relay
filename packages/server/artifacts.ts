@@ -1,77 +1,21 @@
 import { Effect, Option } from "effect";
-import { createHash } from "node:crypto";
-import { rmSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { stat, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { Headers as HttpHeaders, type HttpServerRequest, HttpServerResponse } from "effect/http";
-import { ARTIFACTS_DIR, type AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import { attempt } from "@vvtxn/relay/core/effect.ts";
 import type { UploadAttachmentResponse } from "@vvtxn/client/protocol.ts";
 import { BadRequestError, json, NotFoundError, readBinaryBody, requestUrl } from "./http.ts";
 import type { PayloadTooLargeError } from "./http.ts";
 import type { RequestServices } from "./services.ts";
 import { openSessionHandle } from "./sessions.ts";
-
-/** Upload cap for one media file (25 MiB). */
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
-
-const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const SAFE_EXTENSION = /^\.[A-Za-z0-9]{1,8}$/;
-
-const EXTENSION_BY_MIME: Record<string, string> = {
-	"image/png": ".png",
-	"image/jpeg": ".jpg",
-	"image/gif": ".gif",
-	"image/webp": ".webp",
-	"image/avif": ".avif",
-	"video/mp4": ".mp4",
-	"video/webm": ".webm",
-	"video/quicktime": ".mov",
-};
-
-const MIME_BY_EXTENSION: Record<string, string> = {
-	".png": "image/png",
-	".jpg": "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif": "image/gif",
-	".webp": "image/webp",
-	".avif": "image/avif",
-	".mp4": "video/mp4",
-	".webm": "video/webm",
-	".mov": "video/quicktime",
-};
-
-function digestSession(sessionId: string): string {
-	return createHash("sha256").update(sessionId).digest("hex").slice(0, 16);
-}
-
-function sessionArtifactsRoot(dataDir: string, sessionId: string): string {
-	return join(dataDir, "artifacts", digestSession(sessionId));
-}
-
-function uploadsDir(dataDir: string, sessionId: string): string {
-	return join(sessionArtifactsRoot(dataDir, sessionId), "uploads");
-}
-
-/** Removes a pruned session's uploaded artifacts (tool artifacts live in its workspace). */
-export function removeSessionArtifacts(dataDir: string, sessionId: string): void {
-	try {
-		rmSync(sessionArtifactsRoot(dataDir, sessionId), { recursive: true, force: true });
-	} catch {
-		// Best effort: orphaned uploads are harmless and can be cleaned manually.
-	}
-}
-
-/** Picks the stored extension from the display name when it is media-safe. */
-function extensionFor(name: string, mime: string): string {
-	const candidate = extname(name).toLowerCase();
-	if (SAFE_EXTENSION.test(candidate) && MIME_BY_EXTENSION[candidate]) return candidate;
-	return EXTENSION_BY_MIME[mime] ?? ".bin";
-}
-
-function contentTypeFor(name: string): string {
-	return MIME_BY_EXTENSION[extname(name).toLowerCase()] ?? "application/octet-stream";
-}
+import {
+	MAX_ATTACHMENT_BYTES,
+	contentTypeFor,
+	isSafeSegment,
+	storeUpload,
+	uploadsDir,
+	workspaceArtifactPath,
+} from "./artifact-store.ts";
 
 function sanitizeDisplayName(raw: string): string {
 	const name = raw
@@ -105,19 +49,10 @@ export function handleUploadAttachment(
 		}
 
 		const bytes = yield* readBinaryBody(request, MAX_ATTACHMENT_BYTES, "Attachment is too large (25 MiB max)");
-		const id = `uploads/${crypto.randomUUID()}${extensionFor(name, mime)}`;
-		const dir = uploadsDir(services.config.dataDir, sessionId);
-		const path = join(dir, id.slice("uploads/".length));
-		yield* attempt(async () => {
-			await mkdir(dir, { recursive: true, mode: 0o700 });
-			await writeFile(path, bytes);
-		}).pipe(
-			Effect.catchCause(() =>
-				Effect.fail(new BadRequestError(`Could not store the attachment on disk (${path})`)),
-			),
-		);
+		const attachment = yield* attempt(() =>
+			storeUpload(services.config.dataDir, sessionId, name, mime, bytes),
+		).pipe(Effect.catchCause(() => Effect.fail(new BadRequestError("Could not store the attachment on disk"))));
 
-		const attachment: AttachmentRef = { id, name, mime, size: bytes.byteLength };
 		return json({ attachment } satisfies UploadAttachmentResponse, 201);
 	});
 }
@@ -135,7 +70,7 @@ export function handleGetArtifact(
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, NotFoundError> {
 	return Effect.gen(function* () {
 		const handle = yield* openSessionHandle(services, sessionId);
-		if (!SAFE_SEGMENT.test(name)) {
+		if (!isSafeSegment(name)) {
 			return yield* Effect.fail(new NotFoundError("Artifact not found"));
 		}
 
@@ -149,8 +84,7 @@ export function handleGetArtifact(
 				ownerId: services.user.id,
 				projectCwd,
 			});
-			const root = workspace?.hostPath ?? projectCwd;
-			path = join(root, ARTIFACTS_DIR, name);
+			path = workspaceArtifactPath(workspace?.hostPath ?? projectCwd, name);
 		}
 		if (!path) return yield* Effect.fail(new NotFoundError("Artifact not found"));
 

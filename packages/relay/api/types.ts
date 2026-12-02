@@ -20,6 +20,14 @@ export interface ToolCall {
 	arguments: string;
 }
 
+/** One base64-encoded image supplied alongside a message. */
+export interface ImagePart {
+	/** MIME type of the encoded bytes (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, …). */
+	mime: string;
+	/** Base64-encoded image bytes. */
+	data: string;
+}
+
 export interface Message {
 	role: Role;
 	content: string | null;
@@ -29,6 +37,8 @@ export interface Message {
 	toolCallId?: string;
 	/** Tool-result messages: the tool name (some providers use it for context). */
 	name?: string;
+	/** User images attached to this message (vision input). */
+	images?: ImagePart[];
 }
 
 // ---------------------------------------------------------------------------
