@@ -7,6 +7,7 @@ import { runConnectCommand, runLoginCommand, runLogoutCommand } from "./auth.ts"
 import { runSetupCommand } from "./setup.ts";
 import { runRemoveCommand } from "./remove.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
+import { prepareGraphics } from "./graphics.ts";
 import { runFontsCommand } from "./fonts.ts";
 import { runWorkspaceCommand } from "./workspace.ts";
 import { runBoxCommand } from "./box.ts";
@@ -130,6 +131,8 @@ try {
 			// Resolve the palette before importing the TUI: component modules
 			// capture colors at load time and markdown caches parsed segments.
 			await prepareTheme(flags.theme);
+			// Probe terminal image support in the same pre-import window.
+			await prepareGraphics();
 			await import("./app.tsx");
 		}
 	}

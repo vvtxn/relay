@@ -1,6 +1,13 @@
 import process from "node:process";
 import { type Signal, signal } from "@preact/signals-core";
-import type { Cell } from "../render/types/index.ts";
+import type { Cell, ImagePlacement } from "../render/types/index.ts";
+import {
+	type GraphicsProtocol,
+	imageIdFor,
+	kittyDeleteAll,
+	kittyDeletePlacements,
+	kittyPlacement,
+} from "./terminal-graphics.ts";
 import {
 	CLEAR_SCREEN,
 	CURSOR_BLOCK,
@@ -28,6 +35,8 @@ export interface TerminalOptions {
 	 * hex values — applied to the terminal itself via OSC 11 (restored on exit).
 	 */
 	defaultBg?: string | undefined;
+	/** Terminal graphics protocol (images are drawn outside the cell grid). */
+	graphics?: GraphicsProtocol | undefined;
 }
 
 export interface TerminalSize {
@@ -64,6 +73,11 @@ export class Terminal {
 	cursorY: number = -1;
 	private defaultStyle: string = "";
 	private defaultBgHex: string | null = null;
+	/** Graphics protocol this terminal speaks; null disables image placement. */
+	readonly graphics: GraphicsProtocol;
+	private transferredImages = new Set<number>();
+	private pendingTransmits = new Set<number>();
+	private imagePlacementsVisible = false;
 	private mouseEnabled: boolean = false;
 	private resizeHandler: (() => void) | null = null;
 	private disposed: boolean = false;
@@ -76,6 +90,7 @@ export class Terminal {
 		this.height = this.stdout.rows || 24;
 		this.defaultBgHex = normalizeHex(options.defaultBg);
 		this.defaultStyle = options.defaultBg ? (toBgAnsi(options.defaultBg) ?? "") : "";
+		this.graphics = options.graphics ?? null;
 		this.size = signal<TerminalSize>({ width: this.width, height: this.height });
 		this.currentBuffer = this.createEmptyBuffer();
 		this.previousBuffer = this.createEmptyBuffer();
@@ -122,6 +137,7 @@ export class Terminal {
 
 	beginFrame() {
 		this.batching = true;
+		this.pendingTransmits.clear();
 		this.frameBuffer = SYNC_START;
 	}
 
@@ -130,6 +146,10 @@ export class Terminal {
 		this.batching = false;
 		this.stdout.write(this.frameBuffer);
 		this.frameBuffer = "";
+		// Only mark images as transmitted once their frame actually reached the
+		// terminal; a frame replaced before the flush must retransmit.
+		for (const id of this.pendingTransmits) this.transferredImages.add(id);
+		this.pendingTransmits.clear();
 	}
 
 	private setupResizeHandler() {
@@ -313,6 +333,37 @@ export class Terminal {
 		this.flush();
 	}
 
+	/**
+	 * Draw images after the cell flush. Every frame replaces all placements
+	 * (the terminal keeps transmitted data cached), so scrolling and transcript
+	 * updates cannot leave stale images behind. Only fully visible images are
+	 * passed in by the scroll area.
+	 */
+	renderImages(placements: ImagePlacement[]) {
+		if (!this.isTTY() || this.graphics !== "kitty") return;
+		if (placements.length === 0 && !this.imagePlacementsVisible) return;
+
+		let output = kittyDeletePlacements();
+		this.imagePlacementsVisible = placements.length > 0;
+		for (const placement of placements) {
+			const id = imageIdFor(placement.key);
+			const transmit = !this.transferredImages.has(id) && !this.pendingTransmits.has(id);
+			output += cursorTo(placement.y + 1, placement.x + 1);
+			output += kittyPlacement({
+				id,
+				data: placement.data,
+				cols: placement.cols,
+				rows: placement.rows,
+				transmit,
+			});
+			if (transmit) this.pendingTransmits.add(id);
+		}
+
+		this.write(output);
+		this.cursorX = -1;
+		this.cursorY = -1;
+	}
+
 	private clearBuffer(buffer: Cell[][]) {
 		for (let y = 0; y < this.height; y++) {
 			const row = buffer[y];
@@ -404,6 +455,12 @@ export class Terminal {
 		// output never gets escape bytes. Leaving the alternate screen must
 		// be the final byte written.
 		if (!this.isTTY()) return;
+		// Release terminal-side image data before leaving the alternate screen.
+		if (this.graphics === "kitty" && this.transferredImages.size > 0) {
+			this.write(kittyDeleteAll());
+			this.transferredImages.clear();
+			this.imagePlacementsVisible = false;
+		}
 		// Reset attributes and blank the alternate screen so no styled frame
 		// leaks if the terminal never processes the exit sequence.
 		this.write(RESET);

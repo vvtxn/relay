@@ -22,6 +22,8 @@ agent/
 ├── client.ts             # RelayClient singleton (server URL from config/env)
 ├── config.ts             # RelayConfig: serverUrl + theme mode (env RELAY_SERVER_URL / RELAY_THEME or ~/.relay/config.json)
 ├── theme.ts              # Palette preference → terminal query → derived theme, applied before app.tsx loads
+├── graphics.ts           # Terminal image capability (env hints + kitty probe), applied before app.tsx loads
+├── images.ts             # Attachment image cache (fetch once per session+artifact, revision signal)
 ├── diffs.ts              # Session diff collection (pure); row building is shared in relay display
 ├── tool-bundle.ts        # Folds tool calls from consecutive agent turns into collapsible transcript bundles (pure)
 ├── tool-display.ts       # Shared tool-call colors and label column width
@@ -121,8 +123,8 @@ resolves the local identity without a token, so this passes immediately; otherwi
 `--workspace` is validated and registered server-side at this point; the server's
 canonical path becomes `RELAY_CLI_WORKSPACE`. It then checks `/api/settings` — if the default selection has no connected
 credential it opens the web Settings page and waits (`ensureApiKey`), so the TUI never starts in an unusable state.
-`prepareTheme()` then resolves the palette (querying the terminal in `auto` mode), and only afterwards is `app.tsx`
-imported. `bootstrap()`
+`prepareTheme()` then resolves the palette (querying the terminal in `auto` mode), `prepareGraphics()` resolves image
+support (env hints, else a kitty-protocol probe), and only afterwards is `app.tsx` imported. `bootstrap()`
 then health-checks the server, fetches `/api/me` + `/api/config`, and resolves the initial session for the effective
 workspace (`config.ts` `workspaceCwd()`): an explicit `--session`/`relay attach` target wins, `--continue` resumes the
 most recent thread, otherwise a session is created (the server reuses an idle empty one, so repeated launches do not
@@ -169,6 +171,9 @@ AbortController; `run_finished(cancelled)` arrives on the stream like any other 
 - `config.json` is auto-created with defaults on first run
 - `RELAY_THEME` env overrides `~/.relay/config.json` `theme` (`auto` default, or `dark`/`light`); `--theme` on `relay`
   and `relay attach` overrides both
+- `RELAY_TUI_IMAGES`: `kitty` forces the kitty graphics protocol, `0`/`off` disables in-terminal images. The default
+  (`auto`) reads terminal env hints (kitty, Ghostty, WezTerm, iTerm2, Konsole, Warp) and falls back to a fenced
+  kitty-protocol probe at startup.
 
 ### Theming
 
@@ -203,16 +208,19 @@ saved, so the TUI cannot start without one.
   shared `prettyDiff()` in `@vvtxn/relay/core/diff-view.ts`; the preview is memoized so streamed deltas skip unchanged
   diffs
 - `MessageView` (components/chat.tsx) — Shared display contract from `@vvtxn/relay/core/display.ts`; `UIMessage` is
-  re-exported from there (single definition). Renders prose only: user turns sit on a full-width `surfaceElevated`
-  band, agent turns are marked with a `●` (brand), and turns are separated by the scroll gap. Tool calls are not drawn
-  here — `bundleTranscript()` pulls them into `ToolBundleView` blocks after the prose.
-  Wrapped in `memo()` (pure function of props) so idle frames and streamed deltas skip re-rendering unchanged messages
+  re-exported from there (single definition). Renders prose plus attached media: user turns sit on a full-width
+  `surfaceElevated` band with their images below, agent turns are marked with a `●` (brand), and turns are separated by
+  the scroll gap. Tool calls are not drawn here — `bundleTranscript()` pulls them into `ToolBundleView` blocks after the
+  prose. Images are fetched once per session+artifact into `agent/images.ts` (a module cache with a revision signal) and
+  drawn through the TUI `Image` element; only PNG renders in-terminal, other formats keep a caption pointing at the
+  browser. Wrapped in `memo()` (pure function of props) so idle frames and streamed deltas skip re-rendering unchanged
+  messages.
 - `ToolBundleView` (components/chat.tsx) — `bundleTranscript()` (`tool-bundle.ts`) turns every agent turn's tool calls
   into a tool block after its prose and merges adjacent blocks, so `read` → `read` → `write` renders as one collapsed
   `2 reads · 1 write` row. Expanding lists every call chronologically with its target, per-call stat, capped output,
-  and edit/write diff preview. User turns and system notices (model switches) end a run (their calls start a new
-  bundle); empty agent turns are skipped without splitting it. The bundle's call array is cached per run, so memoized
-  expanded bodies skip streamed commits.
+  edit/write diff preview, and any tool artifacts (screenshots/recordings) as images. User turns and system notices
+  (model switches) end a run (their calls start a new bundle); empty agent turns are skipped without splitting it. The
+  bundle's call array is cached per run, so memoized expanded bodies skip streamed commits.
 
 ### Fonts (`fonts.ts`)
 

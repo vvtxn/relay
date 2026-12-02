@@ -3,6 +3,7 @@ import { createClient } from "./client.ts";
 import { workspaceCwd, type ThemeMode } from "./config.ts";
 import { ensureApiKey, ensureAuthenticated, ensureServer } from "./server.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
+import { prepareGraphics } from "./graphics.ts";
 
 interface ThreadRow {
 	cwd: string;
@@ -93,5 +94,6 @@ export async function runAttach(args: string[]): Promise<void> {
 	process.env.RELAY_CLI_WORKSPACE = session.header.cwd;
 	process.env.RELAY_CLI_SESSION = sessionId;
 	await prepareTheme(theme);
+	await prepareGraphics();
 	await import("./app.tsx");
 }

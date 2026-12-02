@@ -20,6 +20,7 @@ import { getClient, serverUrl } from "./client.ts";
 import { requestedSession, resumeRequested, workspaceCwd } from "./config.ts";
 import { openBrowser } from "./open.ts";
 import { theme } from "#/tui/theme.ts";
+import { activeGraphicsProtocol } from "./graphics.ts";
 import { VERSION } from "../version.ts";
 import { StatusBar } from "./components/status-bar.tsx";
 import { BootError, BootScreen } from "./components/boot-screen.tsx";
@@ -633,9 +634,17 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 				>
 					{blocks.map((block) =>
 						block.kind === "message" ? (
-							<MessageView key={`${sessionId.value}:m${block.start}`} msg={block.msg} />
+							<MessageView
+								key={`${sessionId.value}:m${block.start}`}
+								msg={block.msg}
+								sessionId={sessionId.value ?? ""}
+							/>
 						) : (
-							<ToolBundleView key={`${sessionId.value}:b${block.start}`} calls={block.calls} />
+							<ToolBundleView
+								key={`${sessionId.value}:b${block.start}`}
+								calls={block.calls}
+								sessionId={sessionId.value ?? ""}
+							/>
 						),
 					)}
 				</ScrollArea>
@@ -769,5 +778,5 @@ function Root({ quit }: { quit: () => void }) {
 run(
 	(quit) => <Root quit={quit} />,
 	() => {},
-	{ defaultBg: theme.background },
+	{ defaultBg: theme.background, graphics: activeGraphicsProtocol() },
 );

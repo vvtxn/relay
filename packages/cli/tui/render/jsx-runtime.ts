@@ -1,4 +1,4 @@
-import type { BoxProps, ScrollAreaProps, SpinnerProps, TextInputProps, TextProps } from "./types/index.ts";
+import type { BoxProps, ImageProps, ScrollAreaProps, SpinnerProps, TextInputProps, TextProps } from "./types/index.ts";
 
 export interface VNode<P = any> {
 	type: string | ((props: P) => VNode);
@@ -35,6 +35,7 @@ declare global {
 			textInput: TextInputProps;
 			spinner: SpinnerProps;
 			scrollArea: ScrollAreaProps;
+			image: ImageProps;
 		}
 		type Element = VNode;
 		interface ElementChildrenAttribute {

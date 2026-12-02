@@ -1,5 +1,6 @@
 import { type BaseInstance, type ElementHandler, ElementType } from "../types/index.ts";
 import { BoxElement, BoxLayout } from "./box.ts";
+import { ImageElement, ImageLayout } from "./image.ts";
 import { SpinnerElement, SpinnerLayout } from "./spinner.ts";
 import { TextElement, TextLayout } from "./text.ts";
 import { ScrollAreaElement, ScrollAreaLayout } from "./scroll-area.ts";
@@ -24,6 +25,7 @@ const elements: Record<string, ElementDefinition> = {
 	[ElementType.TEXT_INPUT]: { render: TextInputElement, layout: TextInputLayout, hasChildren: false },
 	[ElementType.SPINNER]: { render: SpinnerElement, layout: SpinnerLayout, hasChildren: false },
 	[ElementType.SCROLL_AREA]: { render: ScrollAreaElement, layout: ScrollAreaLayout, hasChildren: true },
+	[ElementType.IMAGE]: { render: ImageElement, layout: ImageLayout, hasChildren: false },
 };
 
 /** Get element definition by type */
@@ -35,4 +37,4 @@ export function getElement(type: string): ElementDefinition {
 	return element;
 }
 
-export { BoxElement, ScrollAreaElement, SpinnerElement, TextElement, TextInputElement };
+export { BoxElement, ScrollAreaElement, SpinnerElement, TextElement, TextInputElement, ImageElement };

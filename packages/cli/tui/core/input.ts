@@ -233,6 +233,18 @@ class InputManager {
 				continue;
 			}
 
+			// DCS/APC/PM/SOS strings (e.g. kitty graphics replies) are terminal
+			// chatter; drop them instead of turning them into keystrokes.
+			if (kind !== undefined && "P_^X".includes(kind)) {
+				const end = input.indexOf("\x1b\\", i + 2);
+				if (end < 0) {
+					this.pending = input.slice(i);
+					break;
+				}
+				i = end + 2;
+				continue;
+			}
+
 			sequences.push(input[i] ?? "");
 			i++;
 		}

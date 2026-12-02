@@ -15,7 +15,7 @@ import {
 } from "./hooks/signals.ts";
 import { Fragment, type VNode } from "./jsx-runtime.ts";
 import { isMemoized } from "./memo.ts";
-import type { Instance, Position, RenderContext } from "./types/index.ts";
+import type { ImagePlacement, Instance, Position, RenderContext } from "./types/index.ts";
 
 interface ReconcileCtx {
 	oldChildren: Instance[];
@@ -102,6 +102,8 @@ export class Renderer {
 	terminal: Terminal;
 	rootInstance: Instance | null = null;
 	disposeEffect: (() => void) | null = null;
+	/** Images collected during the current commit and drawn after the cell flush. */
+	private frameImages: ImagePlacement[] = [];
 	/** Scrollbar currently being dragged by the pointer, if any. */
 	private scrollbarDrag: ScrollbarDrag | null = null;
 
@@ -114,6 +116,8 @@ export class Renderer {
 			parentX: Math.round(parentX),
 			parentY: Math.round(parentY),
 			inheritedBg,
+			graphics: this.terminal.graphics,
+			images: this.frameImages,
 			renderInstance: this.renderInstance.bind(this),
 		};
 
@@ -692,8 +696,10 @@ export class Renderer {
 		this.rootInstance.yogaNode.setHeight(this.terminal.height);
 		this.rootInstance.yogaNode.calculateLayout(this.terminal.width, this.terminal.height, Y.DIRECTION_LTR);
 
+		this.frameImages = [];
 		this.terminal.beginFrame();
 		this.terminal.render(this.renderInstance(this.rootInstance, 0, 0));
+		this.terminal.renderImages(this.frameImages);
 
 		const cursor = getPendingCursor();
 		if (cursor?.visible) {

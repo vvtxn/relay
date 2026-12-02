@@ -1,9 +1,11 @@
-import { Box, Markdown, memo, Text } from "#/tui/render/components.tsx";
+import { Box, Image, Markdown, memo, Text } from "#/tui/render/components.tsx";
 import { useSignal } from "#/tui/render/hooks/signals.ts";
 import { RESET_FG } from "#/tui/core/ansi.ts";
 import { toAnsi } from "#/tui/core/primitives/color.ts";
 import { splitMentions } from "#/tui/core/primitives/mentions.ts";
+import { imageCellSize, pngDimensions } from "#/tui/core/terminal-graphics.ts";
 import { theme } from "#/tui/theme.ts";
+import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import {
 	getToolDisplayName,
 	isPendingToolCall,
@@ -12,6 +14,7 @@ import {
 	type UIToolCall,
 } from "@vvtxn/relay/core/display.ts";
 import { DiffPreview } from "./diff.tsx";
+import { imageFor, imageRevision } from "../images.ts";
 import { TOOL_COLORS, TOOL_NAME_WIDTH } from "../tool-display.ts";
 
 export type { UIMessage };
@@ -69,8 +72,45 @@ function bundleSummary(calls: UIToolCall[]): string {
 	return order.map((label) => `${counts.get(label)} ${pluralize(label, counts.get(label) ?? 0)}`).join(" · ");
 }
 
-/** Capped output lines plus the hidden-line hint and empty state for one call. */
-function ToolOutput({ call, indent = 0 }: { call: UIToolCall; indent?: number }) {
+/**
+ * One attachment: fetch its PNG once and draw it through the terminal image
+ * protocol. Formats the protocol cannot carry (JPEG/GIF without a PNG poster)
+ * stay as a framed caption pointing at the browser.
+ */
+function AttachmentImage({ sessionId, attachment }: { sessionId: string; attachment: AttachmentRef }) {
+	// oxlint-disable-next-line no-unused-expressions -- subscribe to fetch completions
+	imageRevision.value;
+	const data = imageFor(sessionId, attachment);
+	const size = imageCellSize(data ? pngDimensions(data) : null);
+	const caption = attachmentCaption(attachment);
+	return (
+		<Box flexDirection="column">
+			<Image
+				data={data}
+				imageId={`${sessionId}:${attachment.id}`}
+				width={size.cols}
+				height={size.rows}
+				label={caption}
+			/>
+			<Text color={theme.textFaint}>{caption}</Text>
+		</Box>
+	);
+}
+
+function attachmentCaption(attachment: AttachmentRef): string {
+	if (attachment.mime.startsWith("video/")) return `${attachment.name} · video (open in browser)`;
+	if (attachment.mime === "image/png") return attachment.name;
+	const kind = attachment.mime.split("/")[1] ?? "image";
+	return `${attachment.name} · ${kind} (open in browser)`;
+}
+
+/** Capped output lines plus the hidden-line hint and empty state for one call. */ function ToolOutput({
+	call,
+	indent = 0,
+}: {
+	call: UIToolCall;
+	indent?: number;
+}) {
 	const output = toolOutputLines(call.output);
 	return (
 		<Box flexDirection="column" paddingLeft={indent}>
@@ -91,9 +131,10 @@ function ToolOutput({ call, indent = 0 }: { call: UIToolCall; indent?: number })
  * One call inside an expanded bundle: tool label, target, per-call stat, then
  * the capped output and (for edit/write) its compact diff preview.
  */
-function ToolCallDetail({ call }: { call: UIToolCall }) {
+function ToolCallDetail({ call, sessionId }: { call: UIToolCall; sessionId: string }) {
 	const stat = toolCallStat(call);
 	const indent = TOOL_NAME_WIDTH + 1;
+	const artifacts = call.artifacts ?? [];
 	return (
 		<Box flexDirection="column">
 			<Box flexDirection="row" gap={1}>
@@ -108,6 +149,7 @@ function ToolCallDetail({ call }: { call: UIToolCall }) {
 					{call.input}
 				</Text>
 				{stat !== "" && <Text color={theme.textFaint}>{stat}</Text>}
+				{artifacts.length > 0 && <Text color={theme.textFaint}>{artifacts.length} media</Text>}
 			</Box>
 			{call.diff !== undefined ? (
 				<Box paddingTop={1} paddingLeft={indent}>
@@ -115,6 +157,13 @@ function ToolCallDetail({ call }: { call: UIToolCall }) {
 				</Box>
 			) : (
 				!isPendingToolCall(call) && <ToolOutput call={call} indent={indent} />
+			)}
+			{artifacts.length > 0 && (
+				<Box paddingTop={1} paddingLeft={indent} flexDirection="column" gap={1}>
+					{artifacts.map((artifact) => (
+						<AttachmentImage key={artifact.id} sessionId={sessionId} attachment={artifact} />
+					))}
+				</Box>
 			)}
 		</Box>
 	);
@@ -125,11 +174,17 @@ function ToolCallDetail({ call }: { call: UIToolCall }) {
  * array identity while the run is unchanged, so idle/streamed commits skip
  * rebuilding hundreds of output lines.
  */
-const ExpandedToolBundle = memo(function ExpandedToolBundle({ calls }: { calls: UIToolCall[] }) {
+const ExpandedToolBundle = memo(function ExpandedToolBundle({
+	calls,
+	sessionId,
+}: {
+	calls: UIToolCall[];
+	sessionId: string;
+}) {
 	return (
 		<Box flexDirection="column" gap={1} paddingLeft={2} paddingTop={1}>
 			{calls.map((call, index) => (
-				<ToolCallDetail key={index} call={call} />
+				<ToolCallDetail key={index} call={call} sessionId={sessionId} />
 			))}
 		</Box>
 	);
@@ -141,10 +196,11 @@ const ExpandedToolBundle = memo(function ExpandedToolBundle({ calls }: { calls: 
  * chronological order with its output/diff. Expansion is component-local;
  * `bundleTranscript` reuses the call array so this row stays cheap.
  */
-export function ToolBundleView({ calls }: { calls: UIToolCall[] }) {
+export function ToolBundleView({ calls, sessionId }: { calls: UIToolCall[]; sessionId: string }) {
 	const expanded = useSignal(false);
 	const errors = calls.filter((call) => call.isError === true).length;
 	const running = calls.some(isPendingToolCall);
+	const media = calls.reduce((count, call) => count + (call.artifacts?.length ?? 0), 0);
 
 	return (
 		<Box flexDirection="column">
@@ -154,13 +210,14 @@ export function ToolBundleView({ calls }: { calls: UIToolCall[] }) {
 					{bundleSummary(calls)}
 				</Text>
 				{running && <Text color={theme.textFaint}>· running…</Text>}
+				{media > 0 && <Text color={theme.textFaint}>· {media} media</Text>}
 				{errors > 0 && (
 					<Text color={theme.error}>
 						· {errors} error{errors === 1 ? "" : "s"}
 					</Text>
 				)}
 			</Box>
-			{expanded.value && <ExpandedToolBundle calls={calls} />}
+			{expanded.value && <ExpandedToolBundle calls={calls} sessionId={sessionId} />}
 		</Box>
 	);
 }
@@ -175,7 +232,7 @@ export function ToolBundleView({ calls }: { calls: UIToolCall[] }) {
  * as collapsed bundles (`ToolBundleView`), so this stays a pure text row.
  * Memoized: unchanged messages skip re-rendering across commits.
  */
-export const MessageView = memo(function MessageView({ msg }: { msg: UIMessage }) {
+export const MessageView = memo(function MessageView({ msg, sessionId }: { msg: UIMessage; sessionId: string }) {
 	if (msg.role === "system") {
 		return (
 			<Box paddingX={1}>
@@ -185,9 +242,18 @@ export const MessageView = memo(function MessageView({ msg }: { msg: UIMessage }
 	}
 
 	if (msg.role === "user") {
+		const content = msg.content.trim();
+		const attachments = msg.attachments ?? [];
 		return (
-			<Box bgColor={theme.surface} paddingX={1} paddingY={1}>
-				<Text>{mentionStyledText(msg.content)}</Text>
+			<Box bgColor={theme.surface} paddingX={1} paddingY={1} flexDirection="column" gap={1}>
+				{content !== "" && <Text>{mentionStyledText(msg.content)}</Text>}
+				{attachments.length > 0 && (
+					<Box flexDirection="column" gap={1}>
+						{attachments.map((attachment) => (
+							<AttachmentImage key={attachment.id} sessionId={sessionId} attachment={attachment} />
+						))}
+					</Box>
+				)}
 			</Box>
 		);
 	}

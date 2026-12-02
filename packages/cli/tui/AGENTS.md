@@ -10,9 +10,10 @@ tui/
 ├── core/                       # Low-level terminal handling
 │   ├── index.ts                # Re-exports Terminal
 │   ├── ansi.ts                 # ANSI escape code constants (cursor, screen, mouse)
-│   ├── terminal.ts             # Terminal buffer, rendering, cursor control
+│   ├── terminal.ts             # Terminal buffer, rendering, cursor control, image placement
+│   ├── terminal-graphics.ts    # kitty graphics protocol (detection, PNG chunks, ids, sizing)
 │   ├── terminal-palette.ts     # OSC 10/11/4 palette query, DA1 fence, reply parsing
-│   ├── input.ts                # Keyboard + SGR mouse input handling (drops OSC/private-CSI replies)
+│   ├── input.ts                # Keyboard + SGR mouse input handling (drops OSC/APC/private-CSI replies)
 │   └── primitives/             # Drawing primitives
 │       ├── color.ts            # Color parsing, ANSI conversion, bg inheritance
 │       ├── char-width.ts       # wcwidth (combining/wide) + ANSI-aware measurement
@@ -41,6 +42,7 @@ tui/
 │   │   ├── text.ts             # Text element renderer + layout
 │   │   ├── text-input.ts       # TextInput element renderer + layout
 │   │   ├── spinner.ts          # Spinner element renderer + layout
+│   │   ├── image.ts            # Image element renderer + layout (kitty graphics placement)
 │   │   └── scroll-area.ts      # ScrollArea element renderer + layout
 │   ├── components/
 │   │   ├── command-palette.tsx  # CommandPalette component
@@ -59,10 +61,20 @@ tui/
 2. **Instance Tree**: `Renderer.mountInstance()` converts VNodes to Instance objects with Yoga nodes
 3. **Reconciliation**: `Renderer` reconciles old and new instance trees (key-based + positional matching)
 4. **Layout Calculation**: Yoga calculates positions using flexbox algorithm
-5. **Element Rendering**: Element handlers convert instances to Position arrays
-6. **Terminal Output**: `Terminal.render()` writes positions to a double-buffered character grid
+5. **Element Rendering**: Element handlers convert instances to Position arrays (and push image placements)
+6. **Terminal Output**: `Terminal.render()` writes positions to a double-buffered character grid;
+   `Terminal.renderImages()` replaces kitty graphics placements after the cell flush
 7. **Differential Flush**: Only changed cells are written to stdout, batched into contiguous runs (one cursor move per
    run, styles emitted only on change)
+
+### Terminal Images
+
+`terminal-graphics.ts` owns the kitty graphics protocol: environment hints (`RELAY_TUI_IMAGES=kitty` overrides) plus a
+DA1-fenced query when the terminal is unknown; PNGs are chunked at 4096 base64 chars and transmitted once per image id.
+The `Image` element registers a placement on the render context; `ScrollArea` drops placements that are not fully inside
+its viewport; the renderer draws placements after the text flush with `C=1` (no cursor movement). Each frame deletes
+previous placements (`a=d`) and re-places cached images without retransmitting. `Terminal.dispose()` frees the
+terminal-side image store (`d=A`).
 
 ### Render-Cost Model
 
@@ -225,9 +237,14 @@ All exported from `render/components.tsx`:
   (spaces kept at line ends, cursor mapped by source offsets), auto-grows up to `maxLines` and scrolls internally past
   that; `height` pins a fixed viewport instead
 - **`Spinner`** - Animated spinner (default 80ms interval, 10 frames)
+- **`Image`** - Reserves a cell rectangle and draws a base64 PNG through the kitty graphics protocol (kitty, Ghostty,
+  WezTerm, Konsole, iTerm2, Warp). Without protocol support, or for formats the protocol cannot carry (JPEG/GIF without
+  a PNG poster), it paints a framed caption. Sizing comes from `pngDimensions()`/`imageCellSize()` in
+  `core/terminal-graphics.ts`.
 - **`ScrollArea`** - Scrollable container (extends BoxProps; shares Box's per-edge padding resolution and the scrollbar
   gutter) with `autoScroll`, `scrollbar`, and `scrollStep`. The bar is interactive: clicking the track jumps, and
-  dragging the thumb (or the grabbed track) scrolls; wheel/keys keep scrolling the focused area.
+  dragging the thumb (or the grabbed track) scrolls; wheel/keys keep scrolling the focused area. Image placements are
+  clipped to the viewport and only fully visible images are drawn.
 - **`Markdown`** - Renders markdown content as styled Text lines via `parseMarkdown()` (memoized: parse + format are
   cached per content string)
 - **`memo(component)`** - Marks a pure presentational component so the renderer skips re-invocation while its props are

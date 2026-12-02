@@ -1,5 +1,6 @@
 import type { Node as YogaNode } from "yoga-layout";
 import type { KeyEvent } from "../../core/input.ts";
+import type { GraphicsProtocol } from "../../core/terminal-graphics.ts";
 import type { HookStore } from "../hooks/signals.ts";
 import type { VNode } from "../jsx-runtime.ts";
 
@@ -31,6 +32,19 @@ export interface Position {
 	text: string;
 }
 
+/** One image the terminal should draw after the cell flush. */
+export interface ImagePlacement {
+	/** Stable cache key; also determines the kitty image id. */
+	key: string;
+	/** Base64-encoded PNG data. */
+	data: string;
+	/** Absolute cell position (top-left). */
+	x: number;
+	y: number;
+	cols: number;
+	rows: number;
+}
+
 export interface RenderContext {
 	parentX: number;
 	parentY: number;
@@ -41,6 +55,10 @@ export interface RenderContext {
 	 * the backdrop instead of leaking their own fill.
 	 */
 	inheritedBg: string | null;
+	/** Terminal graphics support for this process. */
+	graphics: GraphicsProtocol;
+	/** Shared sink for images painted outside the character grid. */
+	images: ImagePlacement[];
 	renderInstance: (instance: Instance, parentX: number, parentY: number, inheritedBg?: string | null) => Position[];
 }
 
@@ -178,6 +196,18 @@ export interface MarkdownProps extends BaseProps {
 	flex?: number | boolean;
 }
 
+export interface ImageProps extends BaseProps {
+	/** Base64-encoded PNG to draw through the terminal graphics protocol. */
+	data?: string | null;
+	/** Stable identity used for the terminal's transmitted-image cache. */
+	imageId?: string;
+	/** Size in terminal cells, usually derived from the image's aspect ratio. */
+	width?: number;
+	height?: number;
+	/** Caption painted instead when graphics are unavailable or data is not PNG. */
+	label?: string;
+}
+
 export interface ScrollAreaProps extends BoxProps {
 	/** Current scroll offset (controlled by useScrollArea hook) */
 	scrollOffset?: number;
@@ -209,6 +239,7 @@ export interface ElementRegistry {
 	textInput: { props: TextInputProps; instance: BaseInstance<"textInput", TextInputProps> };
 	spinner: { props: SpinnerProps; instance: BaseInstance<"spinner", SpinnerProps> };
 	scrollArea: { props: ScrollAreaProps; instance: BaseInstance<"scrollArea", ScrollAreaProps> };
+	image: { props: ImageProps; instance: BaseInstance<"image", ImageProps> };
 }
 
 /** Base instance structure - all elements extend this */
@@ -251,6 +282,7 @@ export type TextInstance = InstanceOfType<"text">;
 export type TextInputInstance = InstanceOfType<"textInput">;
 export type SpinnerInstance = InstanceOfType<"spinner">;
 export type ScrollAreaInstance = InstanceOfType<"scrollArea">;
+export type ImageInstance = InstanceOfType<"image">;
 
 /** Element type constants */
 export const ElementType = {
@@ -259,4 +291,5 @@ export const ElementType = {
 	TEXT_INPUT: "textInput",
 	SPINNER: "spinner",
 	SCROLL_AREA: "scrollArea",
+	IMAGE: "image",
 } as const satisfies Record<string, ElementTypeName>;

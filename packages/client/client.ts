@@ -35,6 +35,7 @@ import type {
 	WorkspacesResponse,
 	WorkspaceValidateResponse,
 } from "./protocol.ts";
+import { attachmentUrl } from "@vvtxn/relay/core/artifacts.ts";
 import { readSSEStream } from "./sse.ts";
 
 /** Error thrown for non-2xx API responses; carries the server's error message. */
@@ -264,6 +265,13 @@ export class RelayClient {
 		);
 		if (!response.ok) throw await this.toError(response);
 		return (await response.json()) as UploadAttachmentResponse;
+	}
+
+	/** Download one stored artifact (user upload or tool output) as bytes. */
+	async fetchArtifact(sessionId: string, ref: AttachmentRef): Promise<Uint8Array> {
+		const response = await this.doFetch(`${this.baseUrl}${attachmentUrl(sessionId, ref)}`);
+		if (!response.ok) throw await this.toError(response);
+		return new Uint8Array(await response.arrayBuffer());
 	}
 
 	async cancel(sessionId: string): Promise<StatusResponse> {

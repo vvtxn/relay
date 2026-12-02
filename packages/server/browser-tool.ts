@@ -53,7 +53,7 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
       stdio: "ignore",
     });
     let thumbnail;
-    const posterPath = path.join(artifactsDir, "browser-" + stamp + "-poster.jpg");
+    const posterPath = path.join(artifactsDir, "browser-" + stamp + "-poster.png");
     try {
       execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", mp4Path, "-frames:v", "1", posterPath], {
         stdio: "ignore",
@@ -62,7 +62,7 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
         thumbnail = {
           name: path.basename(posterPath),
           path: path.relative(process.cwd(), posterPath),
-          mime: "image/jpeg",
+          mime: "image/png",
         };
       }
     } catch {

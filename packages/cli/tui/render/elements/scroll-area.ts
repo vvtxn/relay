@@ -130,6 +130,7 @@ export const ScrollAreaElement: ElementHandler<ScrollAreaInstance> = (instance, 
 	}
 
 	const clipped: Position[] = [];
+	const imageStart = context.images.length;
 	for (const child of instance.children) {
 		const childTop = Math.round(child.yogaNode.getComputedTop()) - scrollOffset;
 		const childHeight = Math.round(child.yogaNode.getComputedHeight());
@@ -144,6 +145,22 @@ export const ScrollAreaElement: ElementHandler<ScrollAreaInstance> = (instance, 
 			}
 		}
 	}
+
+	// Images are drawn outside the cell grid by the terminal, so clip them to
+	// this viewport ourselves: only fully visible placements survive. Partial
+	// images disappear at the edges instead of bleeding over the chrome.
+	const right = x + w - 1;
+	const keptImages = context.images
+		.slice(imageStart)
+		.filter(
+			(image) =>
+				image.x >= x &&
+				image.x + image.cols - 1 <= right &&
+				image.y >= y &&
+				image.y + image.rows - 1 <= clipBottom,
+		);
+	context.images.length = imageStart;
+	context.images.push(...keptImages);
 
 	const scrollbarPositions: Position[] = [];
 	const bar = instance.props.scrollbar

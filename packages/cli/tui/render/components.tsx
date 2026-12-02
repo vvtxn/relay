@@ -16,6 +16,7 @@ import { useLatest, useSignal, useSignalEffect } from "./hooks/signals.ts";
 import { memo } from "./memo.ts";
 import type {
 	BoxProps,
+	ImageProps,
 	MarkdownProps,
 	ScrollAreaProps,
 	SpinnerProps,
@@ -39,9 +40,13 @@ export function TextInput(props: TextInputProps) {
 	return <textInput {...props} />;
 }
 
+/** Draws a PNG through the terminal graphics protocol, or a framed caption. */
+export function Image(props: ImageProps) {
+	return <image {...props} />;
+}
+
 export function Spinner(props: SpinnerProps) {
-	const frame = useSignal(0);
-	// Read through a live ref: a changed interval re-runs the effect (restarting
+	const frame = useSignal(0); // Read through a live ref: a changed interval re-runs the effect (restarting
 	// the timer), while unchanged primitive writes stay `Object.is` no-ops.
 	const interval = useLatest(props.interval ?? 80);
 
