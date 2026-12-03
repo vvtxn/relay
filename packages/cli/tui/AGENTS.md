@@ -239,8 +239,9 @@ All exported from `render/components.tsx`:
 - **`Spinner`** - Animated spinner (default 80ms interval, 10 frames)
 - **`Image`** - Reserves a cell rectangle and draws a base64 PNG through the kitty graphics protocol (kitty, Ghostty,
   WezTerm, Konsole, iTerm2, Warp). Without protocol support, or for formats the protocol cannot carry (JPEG/GIF without
-  a PNG poster), it paints a framed caption. Sizing comes from `pngDimensions()`/`imageCellSize()` in
-  `core/terminal-graphics.ts`.
+  a PNG poster), it paints a framed caption. Image blocks are clickable and open the original artifact in the browser;
+  captions read `· open` when rendered and `· <kind> · open in browser` otherwise. Sizing comes from
+  `pngDimensions()`/`imageCellSize()` in `core/terminal-graphics.ts`.
 - **`ScrollArea`** - Scrollable container (extends BoxProps; shares Box's per-edge padding resolution and the scrollbar
   gutter) with `autoScroll`, `scrollbar`, and `scrollStep`. The bar is interactive: clicking the track jumps, and
   dragging the thumb (or the grabbed track) scrolls; wheel/keys keep scrolling the focused area. Image placements are

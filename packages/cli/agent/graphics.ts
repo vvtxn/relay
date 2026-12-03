@@ -14,6 +14,13 @@ export function activeGraphicsProtocol(): GraphicsProtocol {
  * fenced kitty-protocol probe.
  */
 export async function prepareGraphics(): Promise<void> {
+	// An explicit disable must not fall through to the probe: "unknown" and
+	// "disabled" both have a null protocol, but only the former should ask.
+	const override = process.env.RELAY_TUI_IMAGES?.trim().toLowerCase();
+	if (override === "0" || override === "off" || override === "none") {
+		protocol = null;
+		return;
+	}
 	protocol = detectGraphicsProtocol(process.env);
 	if (protocol) return;
 	try {

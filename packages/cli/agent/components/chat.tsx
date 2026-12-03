@@ -5,7 +5,7 @@ import { toAnsi } from "#/tui/core/primitives/color.ts";
 import { splitMentions } from "#/tui/core/primitives/mentions.ts";
 import { imageCellSize, pngDimensions } from "#/tui/core/terminal-graphics.ts";
 import { theme } from "#/tui/theme.ts";
-import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
+import { attachmentUrl, type AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import {
 	getToolDisplayName,
 	isPendingToolCall,
@@ -14,7 +14,10 @@ import {
 	type UIToolCall,
 } from "@vvtxn/relay/core/display.ts";
 import { DiffPreview } from "./diff.tsx";
+import { serverUrl } from "../client.ts";
+import { activeGraphicsProtocol } from "../graphics.ts";
 import { imageFor, imageRevision } from "../images.ts";
+import { openBrowser } from "../open.ts";
 import { TOOL_COLORS, TOOL_NAME_WIDTH } from "../tool-display.ts";
 
 export type { UIMessage };
@@ -75,33 +78,41 @@ function bundleSummary(calls: UIToolCall[]): string {
 /**
  * One attachment: fetch its PNG once and draw it through the terminal image
  * protocol. Formats the protocol cannot carry (JPEG/GIF without a PNG poster)
- * stay as a framed caption pointing at the browser.
+ * stay as a framed caption. Either way the block is clickable and opens the
+ * original file in the browser — the fallback when the terminal cannot render
+ * it (and the only way to actually watch a video).
  */
 function AttachmentImage({ sessionId, attachment }: { sessionId: string; attachment: AttachmentRef }) {
 	// oxlint-disable-next-line no-unused-expressions -- subscribe to fetch completions
 	imageRevision.value;
 	const data = imageFor(sessionId, attachment);
+	const rendered = activeGraphicsProtocol() !== null && data !== null;
 	const size = imageCellSize(data ? pngDimensions(data) : null);
-	const caption = attachmentCaption(attachment);
+	const caption = attachmentCaption(attachment, rendered);
+	const open = () => openBrowser(`${serverUrl()}${attachmentUrl(sessionId, attachment)}`);
 	return (
-		<Box flexDirection="column">
+		<Box flexDirection="column" onClick={open}>
 			<Image
 				data={data}
 				imageId={`${sessionId}:${attachment.id}`}
 				width={size.cols}
 				height={size.rows}
 				label={caption}
+				onClick={open}
 			/>
 			<Text color={theme.textFaint}>{caption}</Text>
 		</Box>
 	);
 }
 
-function attachmentCaption(attachment: AttachmentRef): string {
-	if (attachment.mime.startsWith("video/")) return `${attachment.name} · video (open in browser)`;
-	if (attachment.mime === "image/png") return attachment.name;
-	const kind = attachment.mime.split("/")[1] ?? "image";
-	return `${attachment.name} · ${kind} (open in browser)`;
+function attachmentCaption(attachment: AttachmentRef, rendered: boolean): string {
+	if (rendered) return `${attachment.name} · open`;
+	const kind = attachment.mime.startsWith("video/")
+		? "video"
+		: attachment.mime === "image/png"
+			? "png"
+			: (attachment.mime.split("/")[1] ?? "image");
+	return `${attachment.name} · ${kind} · open in browser`;
 }
 
 /** Capped output lines plus the hidden-line hint and empty state for one call. */ function ToolOutput({

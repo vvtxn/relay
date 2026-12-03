@@ -213,8 +213,9 @@ saved, so the TUI cannot start without one.
   the scroll gap. Tool calls are not drawn here — `bundleTranscript()` pulls them into `ToolBundleView` blocks after the
   prose. Images are fetched once per session+artifact into `agent/images.ts` (a module cache with a revision signal) and
   drawn through the TUI `Image` element; only PNG renders in-terminal, other formats keep a caption pointing at the
-  browser. Wrapped in `memo()` (pure function of props) so idle frames and streamed deltas skip re-rendering unchanged
-  messages.
+  browser. Clicking any attachment opens the original upload/artifact in the browser — the fallback when the terminal
+  cannot render it, and the only way to watch a video. Wrapped in `memo()` (pure function of props) so idle frames and
+  streamed deltas skip re-rendering unchanged messages.
 - `ToolBundleView` (components/chat.tsx) — `bundleTranscript()` (`tool-bundle.ts`) turns every agent turn's tool calls
   into a tool block after its prose and merges adjacent blocks, so `read` → `read` → `write` renders as one collapsed
   `2 reads · 1 write` row. Expanding lists every call chronologically with its target, per-call stat, capped output,
