@@ -15,5 +15,9 @@ export type {
 	SessionStore,
 	SessionSummary,
 	ToolResultEntry,
+	UsageDay,
+	UsageDelta,
+	UsageModelTotal,
+	UsageSummary,
 	WorkspaceSummary,
 } from "./types.ts";

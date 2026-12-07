@@ -31,6 +31,7 @@ import type {
 	StatusResponse,
 	UpdateSettingsRequest,
 	UploadAttachmentResponse,
+	UsageResponse,
 	WorkspaceResponse,
 	WorkspacesResponse,
 	WorkspaceValidateResponse,
@@ -116,6 +117,11 @@ export class RelayClient {
 	/** Models offered by every connected subscription, for the thread selector. */
 	async listModelCatalog(): Promise<ModelCatalogResponse> {
 		return await this.get("/api/models");
+	}
+
+	/** Recorded token usage per model, plus the same totals per day. */
+	async getUsage(): Promise<UsageResponse> {
+		return await this.get("/api/usage");
 	}
 
 	/** Starts a subscription sign-in and returns the provider URL. */

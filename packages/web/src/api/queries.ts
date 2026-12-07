@@ -41,6 +41,13 @@ export const modelCatalogQuery = queryOptions({
 	staleTime: 10 * 60_000,
 });
 
+/** Recorded token usage per model. Invalidated when a run finishes. */
+export const usageQuery = queryOptions({
+	queryKey: queryKeys.usage,
+	queryFn: () => runApi((api) => api.getUsage()),
+	staleTime: 60_000,
+});
+
 export const workspaceQuery = queryOptions({
 	queryKey: queryKeys.workspace,
 	queryFn: () => runApi((api) => api.workspace()),

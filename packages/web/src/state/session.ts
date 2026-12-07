@@ -86,6 +86,7 @@ function handleEvent(sessionId: string, event: ServerEvent): void {
 	void queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId) });
 	void queryClient.invalidateQueries({ queryKey: ["sessions"] });
 	void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+	void queryClient.invalidateQueries({ queryKey: queryKeys.usage });
 }
 
 /**

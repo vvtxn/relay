@@ -10,6 +10,9 @@ import type {
 	SessionScope,
 	SessionStore,
 	SessionSummary,
+	UsageDelta,
+	UsageModelTotal,
+	UsageSummary,
 	WorkspaceSummary,
 } from "./types.ts";
 import { CURRENT_VERSION } from "./types.ts";
@@ -45,6 +48,17 @@ CREATE TABLE IF NOT EXISTS workspaces (
 	cwd TEXT NOT NULL,
 	created_at TEXT NOT NULL,
 	PRIMARY KEY (owner_id, cwd)
+);
+CREATE TABLE IF NOT EXISTS usage_daily (
+	owner_id TEXT NOT NULL,
+	day TEXT NOT NULL,
+	preset TEXT NOT NULL,
+	model TEXT NOT NULL,
+	input_tokens INTEGER NOT NULL DEFAULT 0,
+	output_tokens INTEGER NOT NULL DEFAULT 0,
+	requests INTEGER NOT NULL DEFAULT 0,
+	last_used_at TEXT NOT NULL,
+	PRIMARY KEY (owner_id, day, preset, model)
 );
 CREATE TABLE IF NOT EXISTS hidden_workspaces (
 	owner_id TEXT NOT NULL,
@@ -351,6 +365,86 @@ export class DatabaseSessionStore implements SessionStore {
 			args: [scope.ownerId, scope.cwd],
 		});
 		return result.rows.length > 0;
+	}
+
+	/**
+	 * Adds one model call's tokens to the owner's daily total for that preset
+	 * and model. Usage rows are deliberately not linked to sessions, so they
+	 * outlive session pruning.
+	 */
+	recordUsage(ownerId: string, preset: string, model: string, delta: UsageDelta): Effect.Effect<void, StoreError> {
+		return storeEffect(() => this.recordUsagePromise(ownerId, preset, model, delta));
+	}
+
+	private async recordUsagePromise(ownerId: string, preset: string, model: string, delta: UsageDelta): Promise<void> {
+		const now = new Date();
+		await this.execute({
+			sql: `INSERT INTO usage_daily
+				(owner_id, day, preset, model, input_tokens, output_tokens, requests, last_used_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (owner_id, day, preset, model) DO UPDATE SET
+					input_tokens = input_tokens + excluded.input_tokens,
+					output_tokens = output_tokens + excluded.output_tokens,
+					requests = requests + excluded.requests,
+					last_used_at = excluded.last_used_at`,
+			args: [
+				ownerId,
+				now.toISOString().slice(0, 10),
+				preset,
+				model,
+				delta.inputTokens,
+				delta.outputTokens,
+				delta.calls,
+				now.toISOString(),
+			],
+		});
+	}
+
+	/** The owner's usage per model (lifetime) and per model per day. */
+	summarizeUsage(ownerId: string): Effect.Effect<UsageSummary, StoreError> {
+		return storeEffect(() => this.summarizeUsagePromise(ownerId));
+	}
+
+	private async summarizeUsagePromise(ownerId: string): Promise<UsageSummary> {
+		const models = await this.execute({
+			sql: `SELECT preset, model,
+					SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+					SUM(requests) AS requests, MIN(day) AS since, MAX(last_used_at) AS last_used_at
+				FROM usage_daily
+				WHERE owner_id = ?
+				GROUP BY preset, model`,
+			args: [ownerId],
+		});
+		const days = await this.execute({
+			sql: `SELECT day, preset, model, input_tokens, output_tokens
+				FROM usage_daily
+				WHERE owner_id = ?
+				ORDER BY day ASC, preset ASC, model ASC`,
+			args: [ownerId],
+		});
+		const totals: UsageModelTotal[] = models.rows.map((row) => ({
+			preset: stringValue(row, "preset"),
+			model: stringValue(row, "model"),
+			inputTokens: Number(row.input_tokens ?? 0),
+			outputTokens: Number(row.output_tokens ?? 0),
+			requests: Number(row.requests ?? 0),
+			lastUsedAt: typeof row.last_used_at === "string" ? row.last_used_at : "",
+		}));
+		const firstDays = models.rows
+			.map((row) => row.since)
+			.filter((day): day is string => typeof day === "string")
+			.sort();
+		return {
+			since: firstDays[0] ?? null,
+			models: totals,
+			days: days.rows.map((row) => ({
+				day: stringValue(row, "day"),
+				preset: stringValue(row, "preset"),
+				model: stringValue(row, "model"),
+				inputTokens: Number(row.input_tokens ?? 0),
+				outputTokens: Number(row.output_tokens ?? 0),
+			})),
+		};
 	}
 
 	/**

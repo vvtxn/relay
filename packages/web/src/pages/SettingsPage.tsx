@@ -8,9 +8,10 @@ import type {
 	MeResponse,
 	SettingsResponse,
 	UpdateSettingsRequest,
+	UsageDay,
 } from "@vvtxn/client/protocol.ts";
 import { themes, type ThemeName } from "@vvtxn/relay/core/theme.ts";
-import { meQuery, modelCatalogQuery, settingsQuery } from "#/api/queries.ts";
+import { meQuery, modelCatalogQuery, settingsQuery, usageQuery } from "#/api/queries.ts";
 import {
 	cancelOAuth,
 	completeOAuth,
@@ -25,10 +26,11 @@ import { queryKeys } from "#/api/query-client.ts";
 import { signOut } from "#/auth/auth.ts";
 import { BootScreen } from "#/components/BootScreen.tsx";
 import { setTheme, theme } from "#/state/theme.ts";
+import { formatExactTime, formatRelativeTime } from "#/state/format.ts";
 import { VERSION } from "#/version.ts";
 
 type ProviderDraft = "openai" | "anthropic";
-type SettingsSectionId = "account" | "appearance" | "connections" | "model" | "advanced";
+type SettingsSectionId = "account" | "appearance" | "connections" | "model" | "usage" | "advanced";
 
 const CUSTOM_PRESET = "custom";
 const DEFAULT_PRESET = "default";
@@ -118,6 +120,15 @@ const AdvancedIcon: Component = () => (
 	<svg {...iconProps} class="settings-icon">
 		<path d="M6 4 2.8 8 6 12" />
 		<path d="M10 4l3.2 4-3.2 4" />
+	</svg>
+);
+
+const UsageIcon: Component = () => (
+	<svg {...iconProps} class="settings-icon">
+		<path d="M2.5 13.5h11" />
+		<path d="M4 13.5V9" />
+		<path d="M8 13.5V4.5" />
+		<path d="M12 13.5V7" />
 	</svg>
 );
 
@@ -773,6 +784,232 @@ function ModelSection() {
 /* Advanced · custom endpoint                                          */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Usage                                                               */
+/* ------------------------------------------------------------------ */
+
+/** Days shown in the usage chart. */
+const USAGE_CHART_DAYS = 30;
+const USAGE_DAY_MS = 24 * 60 * 60 * 1000;
+
+interface UsageRow {
+	preset: string;
+	model: string;
+	/** Provider/connection label the model was served through. */
+	source: string;
+	label: string;
+	inputTokens: number;
+	outputTokens: number;
+	total: number;
+	requests: number;
+	lastUsedAt: string;
+	/** Share of all recorded tokens, 0–1. */
+	share: number;
+}
+
+interface UsageChartPoint {
+	day: string;
+	inputTokens: number;
+	outputTokens: number;
+	total: number;
+}
+
+/** Compact token count: `1.2M`, `345k`, `980`. */
+function formatTokens(count: number): string {
+	if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1)}M`;
+	if (count >= 1_000) return `${(count / 1_000).toFixed(count >= 100_000 ? 0 : 1)}k`;
+	return String(count);
+}
+
+function usageDayLabel(day: string): string {
+	const [year, month, date] = day.split("-").map(Number);
+	if (!year || !month || !date) return day;
+	return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString(undefined, {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
+	});
+}
+
+/**
+ * The chart's stacked-bar points: consecutive UTC days ending at the last one
+ * with recorded usage, so a quiet month before the first run is not drawn.
+ */
+function usageChartPoints(days: UsageDay[]): UsageChartPoint[] {
+	if (days.length === 0) return [];
+	const latest = days[days.length - 1];
+	if (!latest) return [];
+	const [year, month, date] = latest.day.split("-").map(Number);
+	if (!year || !month || !date) return [];
+	const byDay = new Map<string, { inputTokens: number; outputTokens: number }>();
+	for (const row of days) {
+		const current = byDay.get(row.day) ?? { inputTokens: 0, outputTokens: 0 };
+		current.inputTokens += row.inputTokens;
+		current.outputTokens += row.outputTokens;
+		byDay.set(row.day, current);
+	}
+	const end = Date.UTC(year, month - 1, date);
+	const points: UsageChartPoint[] = [];
+	for (let index = USAGE_CHART_DAYS - 1; index >= 0; index--) {
+		const time = end - index * USAGE_DAY_MS;
+		const day = new Date(time).toISOString().slice(0, 10);
+		const usage = byDay.get(day);
+		const inputTokens = usage?.inputTokens ?? 0;
+		const outputTokens = usage?.outputTokens ?? 0;
+		points.push({ day, inputTokens, outputTokens, total: inputTokens + outputTokens });
+	}
+	return points;
+}
+
+function UsageSection() {
+	const usage = useQuery(() => usageQuery);
+	const settings = useQuery(() => settingsQuery);
+
+	const rows = (): UsageRow[] => {
+		const presets = settings.data?.presets ?? [];
+		const models = usage.data?.models ?? [];
+		const total = models.reduce((sum, model) => sum + model.inputTokens + model.outputTokens, 0);
+		return models
+			.map((model) => {
+				const preset = presets.find((entry) => entry.id === model.preset);
+				return {
+					preset: model.preset,
+					model: model.model,
+					source: preset?.label ?? model.preset,
+					label: modelLabel(preset, model.model),
+					inputTokens: model.inputTokens,
+					outputTokens: model.outputTokens,
+					total: model.inputTokens + model.outputTokens,
+					requests: model.requests,
+					lastUsedAt: model.lastUsedAt,
+					share: total > 0 ? (model.inputTokens + model.outputTokens) / total : 0,
+				};
+			})
+			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+	};
+
+	const points = (): UsageChartPoint[] => usageChartPoints(usage.data?.days ?? []);
+	const chartMax = (): number => Math.max(1, ...points().map((point) => point.total));
+	const height = (tokens: number): string => `${(tokens / chartMax()) * 100}%`;
+
+	return (
+		<section class="settings-section settings-wide">
+			<SectionHeader
+				icon={UsageIcon}
+				title="Usage"
+				description="Tokens Relay sent to each model, counted on every call (subagents included). Providers do not report plan allowances, so this is your recorded usage, not a share of a plan."
+				meta={usage.data?.since ? `since ${usageDayLabel(usage.data.since)}` : "No data"}
+				metaOn={(usage.data?.models.length ?? 0) > 0}
+			/>
+			<Show when={usage.isError}>
+				<p class="settings-error">Could not load usage: {errorMessage(usage.error)}</p>
+			</Show>
+			<Show when={!!usage.data}>
+				<Show
+					when={rows().length > 0}
+					fallback={
+						<div class="settings-card">
+							<p class="settings-hint">
+								No usage recorded yet. Relay counts tokens from this version on; run a thread and come
+								back.
+							</p>
+						</div>
+					}
+				>
+					<div class="settings-card">
+						<div class="usage-chart">
+							<div class="usage-chart-bars" role="img" aria-label="Tokens per day, input and output">
+								<For each={points()}>
+									{(point) => (
+										<div
+											class="usage-chart-bar"
+											title={`${usageDayLabel(point.day)}: ${formatTokens(point.total)} tokens`}
+										>
+											<span
+												class="usage-chart-output"
+												style={{ height: height(point.outputTokens) }}
+											/>
+											<span
+												class="usage-chart-input"
+												style={{ height: height(point.inputTokens) }}
+											/>
+										</div>
+									)}
+								</For>
+							</div>
+							<div class="usage-chart-axis">
+								<span>{usageDayLabel(points()[0]?.day ?? "")}</span>
+								<span>{usageDayLabel(points()[points().length - 1]?.day ?? "")}</span>
+							</div>
+							<div class="usage-legend">
+								<span class="usage-legend-item">
+									<span class="usage-swatch input" aria-hidden="true" />
+									Input
+								</span>
+								<span class="usage-legend-item">
+									<span class="usage-swatch output" aria-hidden="true" />
+									Output
+								</span>
+							</div>
+						</div>
+					</div>
+					<div class="settings-card usage-table" role="table" aria-label="Usage per model">
+						<div class="usage-row head" role="row">
+							<span role="columnheader">Model</span>
+							<span role="columnheader">Served by</span>
+							<span role="columnheader" class="num">
+								Tokens in
+							</span>
+							<span role="columnheader" class="num">
+								Tokens out
+							</span>
+							<span role="columnheader" class="num">
+								Total
+							</span>
+							<span role="columnheader" class="num">
+								Calls
+							</span>
+							<span role="columnheader" class="num">
+								Last used
+							</span>
+						</div>
+						<For each={rows()}>
+							{(row) => (
+								<div class="usage-row" role="row">
+									<span class="usage-model" role="cell" title={row.model}>
+										{row.label}
+									</span>
+									<span class="usage-source" role="cell">
+										{row.source}
+									</span>
+									<span class="num" role="cell" title={row.inputTokens.toLocaleString()}>
+										{formatTokens(row.inputTokens)}
+									</span>
+									<span class="num" role="cell" title={row.outputTokens.toLocaleString()}>
+										{formatTokens(row.outputTokens)}
+									</span>
+									<span class="num usage-total" role="cell" title={row.total.toLocaleString()}>
+										{formatTokens(row.total)}
+										<span class="usage-bar" aria-hidden="true">
+											<span class="usage-bar-fill" style={{ width: `${row.share * 100}%` }} />
+										</span>
+									</span>
+									<span class="num" role="cell">
+										{row.requests.toLocaleString()}
+									</span>
+									<span class="num" role="cell" title={formatExactTime(row.lastUsedAt)}>
+										{formatRelativeTime(row.lastUsedAt)}
+									</span>
+								</div>
+							)}
+						</For>
+					</div>
+				</Show>
+			</Show>
+		</section>
+	);
+}
+
 function AdvancedSection() {
 	const settings = useQuery(() => settingsQuery);
 	const invalidate = useInvalidateSettings();
@@ -947,7 +1184,7 @@ function SettingsPanel(props: { onBack: () => void }) {
 	const onNavKeyDown = (event: KeyboardEvent) => {
 		if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 		event.preventDefault();
-		const items: SettingsSectionId[] = ["account", "appearance", "connections", "model", "advanced"];
+		const items: SettingsSectionId[] = ["account", "appearance", "connections", "model", "usage", "advanced"];
 		const index = items.indexOf(section());
 		const delta = event.key === "ArrowDown" ? 1 : -1;
 		const next = items[(index + delta + items.length) % items.length] ?? items[0];
@@ -970,6 +1207,7 @@ function SettingsPanel(props: { onBack: () => void }) {
 		{ id: "appearance", label: "Appearance", icon: AppearanceIcon },
 		{ id: "connections", label: "Connections", icon: ConnectionsIcon, dot: connected() },
 		{ id: "model", label: "Default model", icon: ModelIcon },
+		{ id: "usage", label: "Usage", icon: UsageIcon },
 		...(settings.data?.canCustom
 			? [{ id: "advanced" as const, label: "Custom endpoint", icon: AdvancedIcon }]
 			: []),
@@ -1035,6 +1273,11 @@ function SettingsPanel(props: { onBack: () => void }) {
 										<ModelSection />
 									</div>
 								</Show>
+								<Show when={section() === "usage"}>
+									<Suspense fallback={<SectionLoading />}>
+										<UsageSection />
+									</Suspense>
+								</Show>
 								<Show when={section() === "advanced" && settings.data?.canCustom}>
 									<div class="settings-stack">
 										<AdvancedSection />
@@ -1046,6 +1289,15 @@ function SettingsPanel(props: { onBack: () => void }) {
 				</div>
 			)}
 		</Show>
+	);
+}
+
+/** Inline progress bar for a section whose first read is still loading. */
+function SectionLoading() {
+	return (
+		<div class="settings-loading" role="status" aria-label="Loading">
+			<span class="settings-loading-bar" />
+		</div>
 	);
 }
 

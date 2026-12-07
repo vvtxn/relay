@@ -11,6 +11,9 @@ import type {
 	RunPhase,
 	SessionHeader,
 	SessionSummary,
+	UsageDay,
+	UsageModelTotal,
+	UsageSummary,
 	WorkspaceSummary,
 } from "@vvtxn/relay/core/sessions/index.ts";
 import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
@@ -27,6 +30,7 @@ import type {
 
 export type { RunPhase, SessionSummary };
 export type { AttachmentRef };
+export type { UsageDay, UsageModelTotal };
 export type { LlmDefaults, LlmModelOption, LlmModelSelection, LlmPreset, LlmSelection };
 
 // ---------------------------------------------------------------------------
@@ -180,6 +184,13 @@ export interface ModelGroup {
 export interface ModelCatalogResponse {
 	groups: ModelGroup[];
 }
+
+/**
+ * The caller's recorded token usage: lifetime totals per model plus the same
+ * numbers per UTC day. Counted by Relay from each model call; providers do not
+ * report plan allowances, so these are not "percent of plan".
+ */
+export type UsageResponse = UsageSummary;
 
 export interface SessionListResponse {
 	sessions: SessionSummary[];

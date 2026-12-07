@@ -29,4 +29,5 @@ export const queryKeys = {
 	workspaces: ["workspaces"] as const,
 	session: (id: string) => ["session", id] as const,
 	files: (sessionId: string) => ["files", sessionId] as const,
+	usage: ["usage"] as const,
 };

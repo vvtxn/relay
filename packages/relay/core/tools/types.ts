@@ -16,6 +16,8 @@ export interface ToolResult {
 		diff?: string;
 		/** Cost accumulated by nested agent work (the `delegate` tool) */
 		cost?: number;
+		/** Tokens consumed by nested agent work (the `delegate` tool). */
+		usage?: { inputTokens: number; outputTokens: number; calls: number };
 		/** Media files produced by the tool (screenshots, recordings). */
 		artifacts?: AttachmentRef[];
 	};

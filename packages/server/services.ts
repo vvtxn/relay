@@ -190,6 +190,7 @@ const runsLayer = Layer.effect(
 	Effect.gen(function* () {
 		const config = yield* Config;
 		const userSettings = yield* UserSettings;
+		const sessionStore = yield* SessionStore;
 		const boxes = yield* Boxes;
 		const workspaces = yield* Workspaces;
 		/** Coalesce refreshes so concurrent runs rotate one refresh token once. */
@@ -245,7 +246,13 @@ const runsLayer = Layer.effect(
 				}
 				return createRunLlm(config, { selection, credential });
 			});
-		return new RunManager({ config, llmFor, boxes, workspaces });
+		return new RunManager({
+			config,
+			llmFor,
+			boxes,
+			workspaces,
+			recordUsage: (ownerId, preset, model, delta) => sessionStore.recordUsage(ownerId, preset, model, delta),
+		});
 	}),
 );
 

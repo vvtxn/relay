@@ -106,6 +106,46 @@ export interface SessionScope {
 	cwd: string;
 }
 
+// ---------------------------------------------------------------------------
+// Usage — token totals per model, kept independently of session retention
+// ---------------------------------------------------------------------------
+
+/** One model-call's tokens, as added to the daily usage totals. */
+export interface UsageDelta {
+	inputTokens: number;
+	outputTokens: number;
+	/** Number of model calls this delta covers (a subagent report covers several). */
+	calls: number;
+}
+
+/** Lifetime usage of one preset + model for an owner. */
+export interface UsageModelTotal {
+	preset: string;
+	model: string;
+	inputTokens: number;
+	outputTokens: number;
+	/** Number of model calls. */
+	requests: number;
+	/** ISO timestamp of the most recent call. */
+	lastUsedAt: string;
+}
+
+/** One day's usage of one preset + model (UTC day). */
+export interface UsageDay {
+	day: string;
+	preset: string;
+	model: string;
+	inputTokens: number;
+	outputTokens: number;
+}
+
+/** The caller's recorded usage; `since` is the first recorded UTC day. */
+export interface UsageSummary {
+	since: string | null;
+	models: UsageModelTotal[];
+	days: UsageDay[];
+}
+
 /**
  * Storage-backed session handle shared by filesystem and database stores.
  * Async operations are Effects; reads of in-memory state stay synchronous.

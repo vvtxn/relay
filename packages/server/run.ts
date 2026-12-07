@@ -17,6 +17,7 @@ import { type AgentEvent, run } from "@vvtxn/relay/core/agent.ts";
 import { attempt, causeMessage, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import { buildSystemPrompt } from "@vvtxn/relay/core/prompts.ts";
 import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
+import type { UsageDelta } from "@vvtxn/relay/core/sessions/index.ts";
 import type { ImagePart } from "@vvtxn/relay/api/types.ts";
 import type { RunPhase, RunStateEvent, RunSummary, ServerEvent } from "@vvtxn/client/protocol.ts";
 import type { LlmModelSelection } from "@vvtxn/relay/core/llm-presets.ts";
@@ -40,6 +41,8 @@ interface RunState {
 	phase: RunPhase;
 	boxId: string | null;
 	queuePosition: number | null;
+	/** The connection + model serving this run, set once the selection resolves. */
+	model: { preset: string; model: string } | null;
 }
 
 /** One in-flight run: its fiber, its state, and the abort handle for the loop. */
@@ -82,6 +85,9 @@ export class RunManager {
 	private readonly llmFor: (ownerId: string, override: LlmModelSelection | null) => Effect.Effect<RunLlm, StoreError>;
 	private readonly boxes: BoxManager;
 	private readonly workspaces: WorkspaceManager;
+	private readonly usageRecorder:
+		| ((ownerId: string, preset: string, model: string, delta: UsageDelta) => Effect.Effect<void, StoreError>)
+		| undefined;
 
 	private readonly sessions = new Map<string, SessionRecord>();
 
@@ -90,11 +96,19 @@ export class RunManager {
 		llmFor: (ownerId: string, override: LlmModelSelection | null) => Effect.Effect<RunLlm, StoreError>;
 		boxes?: BoxManager;
 		workspaces: WorkspaceManager;
+		/** Adds a model call's tokens to the owner's usage totals; omitted disables recording. */
+		recordUsage?: (
+			ownerId: string,
+			preset: string,
+			model: string,
+			delta: UsageDelta,
+		) => Effect.Effect<void, StoreError>;
 	}) {
 		this.config = options.config;
 		this.llmFor = options.llmFor;
 		this.boxes = options.boxes ?? new DisabledBoxManager();
 		this.workspaces = options.workspaces;
+		this.usageRecorder = options.recordUsage;
 	}
 
 	isRunning(sessionId: string): boolean {
@@ -320,6 +334,7 @@ export class RunManager {
 			phase: "preparing-workspace",
 			boxId: null,
 			queuePosition: null,
+			model: null,
 		});
 		const abort = new AbortController();
 		const runId = crypto.randomUUID();
@@ -360,6 +375,9 @@ export class RunManager {
 		const publish = (event: ServerEvent): void => this.publish(sessionId, event);
 		const setPhase = (phase: RunPhase, extra?: { boxId?: string | null; queuePosition?: number | null }): void =>
 			this.setPhase(sessionId, runRef, phase, extra);
+		const setRun = (f: (state: RunState) => RunState): void => {
+			Effect.runSync(Ref.update(runRef, f));
+		};
 		const handleEvent = (event: AgentEvent): Effect.Effect<void, Error> =>
 			this.handleAgentEvent(sessionId, runRef, abort, event);
 
@@ -404,6 +422,10 @@ export class RunManager {
 					),
 				);
 			}
+
+			// Every model call in this run (subagents included) is served by this
+			// connection and model, so its usage is attributed to them.
+			setRun((state) => ({ ...state, model: { preset: llm.preset, model: llm.model } }));
 
 			// A model switch is recorded once, and only when the thread's selection
 			// actually changes. The transcript note is written *after* the user's
@@ -623,6 +645,8 @@ export class RunManager {
 		const updateRun = (f: (state: RunState) => RunState): void => {
 			Effect.runSync(Ref.update(runRef, f));
 		};
+		const recordUsage = (inputTokens: number, outputTokens: number, calls: number): Effect.Effect<void> =>
+			this.recordUsage(sessionId, inputTokens, outputTokens, calls);
 		return Effect.gen(function* () {
 			switch (event.type) {
 				case "text_delta": {
@@ -664,14 +688,19 @@ export class RunManager {
 						return { ...state, draftToolCalls };
 					});
 					publish({ type: "tool_result", id: event.id, result: event.result });
-					// Subagent cost rolls into the session total; the next
-					// `message_complete` publishes the updated numbers.
+					// Subagent usage rolls into the session cost and the model's
+					// recorded tokens; the next `message_complete` publishes the
+					// updated numbers.
 					if (event.result.meta?.cost) {
 						const session = getSession();
 						if (session) {
 							session.cost += event.result.meta.cost;
 							session.handle?.setCost(session.cost);
 						}
+					}
+					const usage = event.result.meta?.usage;
+					if (usage) {
+						yield* recordUsage(usage.inputTokens, usage.outputTokens, usage.calls);
 					}
 					return;
 				}
@@ -685,6 +714,7 @@ export class RunManager {
 						if (event.usage.cost) session.cost += event.usage.cost;
 						session.handle?.setTokens(session.tokens);
 						session.handle?.setCost(session.cost);
+						yield* recordUsage(event.usage.inputTokens, event.usage.outputTokens, 1);
 					}
 					publish({
 						type: "message_complete",
@@ -737,6 +767,31 @@ export class RunManager {
 				}
 			}
 		});
+	}
+
+	/**
+	 * Adds one model call's tokens to the owner's usage totals, attributed to
+	 * the run's resolved model. Usage is bookkeeping: a failed write is logged
+	 * and never fails the run.
+	 */
+	private recordUsage(
+		sessionId: string,
+		inputTokens: number,
+		outputTokens: number,
+		calls: number,
+	): Effect.Effect<void> {
+		const record = this.usageRecorder;
+		if (!record || inputTokens + outputTokens <= 0) return Effect.void;
+		const session = this.sessions.get(sessionId);
+		const model = session?.run ? Ref.getUnsafe(session.run.ref).model : null;
+		if (!session?.ownerId || !model) return Effect.void;
+		return record(session.ownerId, model.preset, model.model, { inputTokens, outputTokens, calls }).pipe(
+			Effect.catchCause((cause) =>
+				Effect.sync(() => {
+					console.warn(`relay run ${sessionId}: could not record usage: ${causeMessage(cause)}`);
+				}),
+			),
+		);
 	}
 
 	/**

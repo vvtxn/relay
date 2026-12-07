@@ -75,6 +75,7 @@ import {
 	handleSetConnection,
 } from "./oauth-routes.ts";
 import { handleListModels } from "./models.ts";
+import { handleGetUsage } from "./usage.ts";
 import { isLoopbackHost } from "./config.ts";
 
 /** Route handlers may read the request service (and matched route context). */
@@ -397,6 +398,9 @@ export function createAppLayer(services: ServerServices) {
 				"/api/models",
 				respond(authenticated(services, (rs) => withRequest((request) => handleListModels(rs, request)))),
 			);
+
+			// Token usage per model, recorded by each run.
+			yield* router.add("GET", "/api/usage", respond(authenticated(services, (rs) => handleGetUsage(rs))));
 
 			// Subscription sign-in (Claude / ChatGPT OAuth)
 			yield* router.add(

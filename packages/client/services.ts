@@ -31,6 +31,7 @@ import type {
 	StatusResponse,
 	UpdateSettingsRequest,
 	UploadAttachmentResponse,
+	UsageResponse,
 	WorkspaceResponse,
 	WorkspacesResponse,
 	WorkspaceValidateResponse,
@@ -72,6 +73,7 @@ export interface ApiShape {
 	updateSettings(settings: UpdateSettingsRequest): Effect.Effect<StatusResponse, RelayError>;
 	listModels(preset: string): Effect.Effect<ModelsResponse, RelayError>;
 	listModelCatalog(): Effect.Effect<ModelCatalogResponse, RelayError>;
+	getUsage(): Effect.Effect<UsageResponse, RelayError>;
 	startOAuth(provider: string): Effect.Effect<OAuthStartResponse, RelayError>;
 	completeOAuth(provider: string, code: string): Effect.Effect<OAuthCompleteResponse, RelayError>;
 	disconnectOAuth(provider: string): Effect.Effect<OAuthCompleteResponse, RelayError>;
@@ -114,6 +116,7 @@ export const ApiLive = (client: RelayClient): Layer.Layer<Api> =>
 		updateSettings: (settings) => tryRelay(() => client.updateSettings(settings)),
 		listModels: (preset) => tryRelay(() => client.listModels(preset)),
 		listModelCatalog: () => tryRelay(() => client.listModelCatalog()),
+		getUsage: () => tryRelay(() => client.getUsage()),
 		startOAuth: (provider) => tryRelay(() => client.startOAuth(provider)),
 		completeOAuth: (provider, code) => tryRelay(() => client.completeOAuth(provider, code)),
 		disconnectOAuth: (provider) => tryRelay(() => client.disconnectOAuth(provider)),

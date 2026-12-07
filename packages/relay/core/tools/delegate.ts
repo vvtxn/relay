@@ -43,7 +43,8 @@ export interface DelegateToolOptions {
  * final report as a normal `ToolResult`. The subagent's system prompt defaults
  * to {@link buildSystemPrompt} in `subagent` mode for that registry. Subagent
  * cost is aggregated into `meta.cost` so the server can add it to the session
- * total. The tool is marked `readonly`: it never mutates the workspace, so
+ * total, and its tokens into `meta.usage` so they count toward the model's
+ * recorded usage. The tool is marked `readonly`: it never mutates the workspace, so
  * calls run alongside other read-only work; `maxConcurrency` bounds how many
  * subagent loops execute at once.
  */
@@ -83,9 +84,15 @@ export function createDelegateTool(options: DelegateToolOptions): Tool {
 }
 
 function runSubagent(prompt: string, options: DelegateToolOptions): Effect.Effect<ToolResult> {
-	const state: { report: string; cost: number; failed: Error | null } = {
+	const state: {
+		report: string;
+		cost: number;
+		usage: { inputTokens: number; outputTokens: number; calls: number };
+		failed: Error | null;
+	} = {
 		report: "",
 		cost: 0,
+		usage: { inputTokens: 0, outputTokens: 0, calls: 0 },
 		failed: null,
 	};
 
@@ -109,6 +116,11 @@ function runSubagent(prompt: string, options: DelegateToolOptions): Effect.Effec
 				switch (event.type) {
 					case "message_complete":
 						state.cost += event.usage?.cost ?? 0;
+						if (event.usage) {
+							state.usage.inputTokens += event.usage.inputTokens;
+							state.usage.outputTokens += event.usage.outputTokens;
+							state.usage.calls += 1;
+						}
 						return;
 					case "turn_complete":
 						// The concluding turn (no tool results) carries the report.
@@ -126,6 +138,7 @@ function runSubagent(prompt: string, options: DelegateToolOptions): Effect.Effec
 		const meta: ToolResult["meta"] = {
 			durationMs: Math.round(Date.now() - started),
 			...(state.cost > 0 ? { cost: state.cost } : {}),
+			...(state.usage.calls > 0 ? { usage: state.usage } : {}),
 		};
 
 		if (options.signal?.aborted) {
