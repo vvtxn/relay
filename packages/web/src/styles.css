@@ -75,50 +75,111 @@ body {
 /* Scrollbars                                                          */
 /* ------------------------------------------------------------------ */
 
-.workspace-list,
-.mention-list,
-.chat,
-.overview,
-.pane-body {
-	scrollbar-width: thin;
-	scrollbar-color: var(--relay-border, #303030) transparent;
+/*
+ * One treatment for every scroll pane: a 12px classic scrollbar with a visible
+ * thumb, brightening on hover.
+ *
+ * The standard `scrollbar-width`/`scrollbar-color` properties must stay behind
+ * `@supports not selector(::-webkit-scrollbar)`. In Chromium any standard value
+ * makes the engine ignore `::-webkit-scrollbar` entirely and fall back to
+ * auto-hiding overlay scrollbars — which is why long threads had no visible
+ * bar at all. Firefox keeps the standard pair; Chrome/Safari keep the webkit
+ * treatment.
+ */
+:is(
+	.workspace-list,
+	.mention-list,
+	.model-popover,
+	.workspace-popover-list,
+	.chat,
+	.overview,
+	.pane-body,
+	.diff-modal-body,
+	.settings-nav,
+	.settings-body
+)::-webkit-scrollbar {
+	width: 12px;
+	height: 12px;
 }
 
-.workspace-list::-webkit-scrollbar,
-.mention-list::-webkit-scrollbar,
-.chat::-webkit-scrollbar,
-.overview::-webkit-scrollbar,
-.pane-body::-webkit-scrollbar {
-	width: 10px;
-	height: 10px;
-}
-
-.workspace-list::-webkit-scrollbar-track,
-.mention-list::-webkit-scrollbar-track,
-.chat::-webkit-scrollbar-track,
-.overview::-webkit-scrollbar-track,
-.pane-body::-webkit-scrollbar-track {
+:is(
+	.workspace-list,
+	.mention-list,
+	.model-popover,
+	.workspace-popover-list,
+	.chat,
+	.overview,
+	.pane-body,
+	.diff-modal-body,
+	.settings-nav,
+	.settings-body
+)::-webkit-scrollbar-track {
 	background: transparent;
 }
 
-.workspace-list::-webkit-scrollbar-thumb,
-.mention-list::-webkit-scrollbar-thumb,
-.chat::-webkit-scrollbar-thumb,
-.overview::-webkit-scrollbar-thumb,
-.pane-body::-webkit-scrollbar-thumb {
-	background: var(--relay-border, #303030);
-	background-clip: padding-box;
-	border: 2px solid transparent;
-	border-radius: 6px;
-}
-
-.workspace-list::-webkit-scrollbar-thumb:hover,
-.mention-list::-webkit-scrollbar-thumb:hover,
-.chat::-webkit-scrollbar-thumb:hover,
-.overview::-webkit-scrollbar-thumb:hover,
-.pane-body::-webkit-scrollbar-thumb:hover {
+:is(
+	.workspace-list,
+	.mention-list,
+	.model-popover,
+	.workspace-popover-list,
+	.chat,
+	.overview,
+	.pane-body,
+	.diff-modal-body,
+	.settings-nav,
+	.settings-body
+)::-webkit-scrollbar-thumb {
+	/* `--relay-border` is invisible on the near-black canvas; use the label tone. */
 	background: var(--relay-border-label, #808080);
 	background-clip: padding-box;
+	border: 3px solid transparent;
+	border-radius: 8px;
+}
+
+:is(
+		.workspace-list,
+		.mention-list,
+		.model-popover,
+		.workspace-popover-list,
+		.chat,
+		.overview,
+		.pane-body,
+		.diff-modal-body,
+		.settings-nav,
+		.settings-body
+	)::-webkit-scrollbar-thumb:hover {
+	background: var(--relay-text-muted, #c0c0c0);
+	background-clip: padding-box;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+	:is(
+		.workspace-list,
+		.mention-list,
+		.model-popover,
+		.workspace-popover-list,
+		.chat,
+		.overview,
+		.pane-body,
+		.diff-modal-body,
+		.settings-nav,
+		.settings-body
+	) {
+		scrollbar-width: thin;
+		scrollbar-color: var(--relay-border-label, #808080) transparent;
+	}
+}
+
+/*
+ * Reserve the gutter on the panes that grow with content, so a thread that
+ * crosses the viewport height does not reflow its text when the bar appears.
+ */
+.chat,
+.overview,
+.pane-body,
+.diff-modal-body,
+.settings-body {
+	scrollbar-gutter: stable;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1282,8 +1343,6 @@ body {
 	min-height: 0;
 	overflow-y: auto;
 	padding: 0.75rem 1rem 1rem;
-	scrollbar-width: thin;
-	scrollbar-color: var(--relay-border, #303030) transparent;
 }
 
 .diff-modal-body:focus-visible {
@@ -1701,8 +1760,6 @@ body {
 	background: var(--relay-background, #0a0a0a);
 	border-right: 1px solid var(--relay-border, #303030);
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--relay-border, #303030) transparent;
 }
 
 .settings-nav-item {
@@ -1808,8 +1865,6 @@ body {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--relay-border, #303030) transparent;
 }
 
 .settings-page {
@@ -2981,8 +3036,6 @@ body {
 	gap: 0.1rem;
 	max-height: 15rem;
 	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--relay-border, #303030) transparent;
 }
 
 .workspace-popover-empty {
