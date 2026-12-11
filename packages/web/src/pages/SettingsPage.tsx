@@ -788,8 +788,9 @@ function ModelSection() {
 /* Usage                                                               */
 /* ------------------------------------------------------------------ */
 
-/** Days shown in the usage chart. */
-const USAGE_CHART_DAYS = 30;
+/** Chart ranges offered above the usage chart, in days. */
+const USAGE_RANGES = [7, 30, 90] as const;
+type UsageRange = (typeof USAGE_RANGES)[number];
 const USAGE_DAY_MS = 24 * 60 * 60 * 1000;
 
 interface UsageRow {
@@ -831,16 +832,21 @@ function usageDayLabel(day: string): string {
 	});
 }
 
+/** Short axis label: `Mar 4`. */
+function usageAxisLabel(day: string): string {
+	const [year, month, date] = day.split("-").map(Number);
+	if (!year || !month || !date) return day;
+	return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString(undefined, {
+		month: "short",
+		day: "numeric",
+	});
+}
+
 /**
  * The chart's stacked-bar points: consecutive UTC days ending at the last one
- * with recorded usage, so a quiet month before the first run is not drawn.
+ * with recorded usage, so a quiet stretch before the first run is not drawn.
  */
-function usageChartPoints(days: UsageDay[]): UsageChartPoint[] {
-	if (days.length === 0) return [];
-	const latest = days[days.length - 1];
-	if (!latest) return [];
-	const [year, month, date] = latest.day.split("-").map(Number);
-	if (!year || !month || !date) return [];
+function usageChartPoints(days: UsageDay[], range: UsageRange): UsageChartPoint[] {
 	const byDay = new Map<string, { inputTokens: number; outputTokens: number }>();
 	for (const row of days) {
 		const current = byDay.get(row.day) ?? { inputTokens: 0, outputTokens: 0 };
@@ -848,17 +854,174 @@ function usageChartPoints(days: UsageDay[]): UsageChartPoint[] {
 		current.outputTokens += row.outputTokens;
 		byDay.set(row.day, current);
 	}
+	const latest = days.reduce<string | undefined>(
+		(max, row) => (max === undefined || row.day > max ? row.day : max),
+		undefined,
+	);
+	const [year, month, date] = (latest ?? new Date().toISOString().slice(0, 10)).split("-").map(Number);
+	if (!year || !month || !date) return [];
 	const end = Date.UTC(year, month - 1, date);
 	const points: UsageChartPoint[] = [];
-	for (let index = USAGE_CHART_DAYS - 1; index >= 0; index--) {
-		const time = end - index * USAGE_DAY_MS;
-		const day = new Date(time).toISOString().slice(0, 10);
+	for (let index = range - 1; index >= 0; index--) {
+		const day = new Date(end - index * USAGE_DAY_MS).toISOString().slice(0, 10);
 		const usage = byDay.get(day);
 		const inputTokens = usage?.inputTokens ?? 0;
 		const outputTokens = usage?.outputTokens ?? 0;
 		points.push({ day, inputTokens, outputTokens, total: inputTokens + outputTokens });
 	}
 	return points;
+}
+
+/** A single headline number with its caption, used across the usage page. */
+function UsageStat(props: { label: string; value: string; hint?: string | undefined }) {
+	return (
+		<div class="usage-stat">
+			<span class="usage-stat-label">{props.label}</span>
+			<span class="usage-stat-value">{props.value}</span>
+			<Show when={props.hint}>
+				<span class="usage-stat-hint">{props.hint}</span>
+			</Show>
+		</div>
+	);
+}
+
+function UsageChart(props: { days: UsageDay[]; since: string | null }) {
+	const [range, setRange] = createSignal<UsageRange>(30);
+	const [hovered, setHovered] = createSignal<number | null>(null);
+	let plot: HTMLDivElement | undefined;
+
+	const points = () => usageChartPoints(props.days, range());
+	const max = () => Math.max(1, ...points().map((point) => point.total));
+	const total = () => points().reduce((sum, point) => sum + point.total, 0);
+	const activeDays = () => points().filter((point) => point.total > 0).length;
+	/** Gridline values, tallest first. */
+	const ticks = () => [1, 0.75, 0.5, 0.25, 0].map((fraction) => formatTokens(Math.round(max() * fraction)));
+	const barHeight = (tokens: number): string => `${(tokens / max()) * 100}%`;
+	const hoveredPoint = () => {
+		const index = hovered();
+		return index === null ? undefined : points()[index];
+	};
+
+	function onPointerMove(event: PointerEvent): void {
+		const element = plot;
+		if (!element) return;
+		const rect = element.getBoundingClientRect();
+		if (rect.width <= 0) return;
+		const count = points().length;
+		const index = Math.max(0, Math.min(count - 1, Math.floor(((event.clientX - rect.left) / rect.width) * count)));
+		setHovered(index);
+	}
+
+	return (
+		<div class="settings-card usage-chart-card">
+			<div class="usage-chart-head">
+				<div class="usage-chart-heading">
+					<span class="usage-chart-title">Tokens per day</span>
+					<span class="usage-chart-sub">
+						{formatTokens(total())} tokens across {activeDays()} active{" "}
+						{activeDays() === 1 ? "day" : "days"}
+						{props.since ? ` · counting since ${usageDayLabel(props.since)}` : ""}
+					</span>
+				</div>
+				<div class="usage-range" role="group" aria-label="Chart range">
+					<For each={USAGE_RANGES}>
+						{(value) => (
+							<button
+								type="button"
+								class="usage-range-button"
+								classList={{ active: range() === value }}
+								aria-pressed={range() === value}
+								onClick={() => {
+									setRange(value);
+									setHovered(null);
+								}}
+							>
+								{value}d
+							</button>
+						)}
+					</For>
+				</div>
+			</div>
+			<div class="usage-chart">
+				<div class="usage-chart-y" aria-hidden="true">
+					<For each={ticks()}>{(tick) => <span>{tick}</span>}</For>
+				</div>
+				<div
+					class="usage-chart-plot"
+					ref={plot}
+					role="img"
+					aria-label={`Tokens per day over the last ${range()} days, input and output`}
+					onPointerMove={onPointerMove}
+					onPointerLeave={() => setHovered(null)}
+				>
+					<div class="usage-chart-grid" aria-hidden="true">
+						<For each={[0, 1, 2, 3, 4]}>{(index) => <span style={{ top: `${index * 25}%` }} />}</For>
+					</div>
+					<div class="usage-chart-bars">
+						<For each={points()}>
+							{(point, index) => (
+								<div
+									class="usage-chart-bar"
+									classList={{ hovered: hovered() === index(), empty: point.total === 0 }}
+									title={`${usageDayLabel(point.day)}: ${formatTokens(point.total)} tokens`}
+								>
+									<span
+										class="usage-chart-output"
+										style={{ height: barHeight(point.outputTokens) }}
+									/>
+									<span class="usage-chart-input" style={{ height: barHeight(point.inputTokens) }} />
+								</div>
+							)}
+						</For>
+					</div>
+					<Show when={hoveredPoint()}>
+						{(point) => (
+							<div
+								class="usage-chart-tip"
+								classList={{
+									flipped: (hovered() ?? 0) > points().length * 0.72,
+									start: (hovered() ?? 0) === 0,
+								}}
+								style={{ left: `${(((hovered() ?? 0) + 0.5) / points().length) * 100}%` }}
+							>
+								<span class="usage-chart-tip-day">{usageDayLabel(point().day)}</span>
+								<span class="usage-chart-tip-row">
+									<span class="usage-swatch input" aria-hidden="true" />
+									Input
+									<span class="num">{point().inputTokens.toLocaleString()}</span>
+								</span>
+								<span class="usage-chart-tip-row">
+									<span class="usage-swatch output" aria-hidden="true" />
+									Output
+									<span class="num">{point().outputTokens.toLocaleString()}</span>
+								</span>
+								<span class="usage-chart-tip-row total">
+									Total
+									<span class="num">{point().total.toLocaleString()}</span>
+								</span>
+							</div>
+						)}
+					</Show>
+				</div>
+			</div>
+			<div class="usage-chart-x" aria-hidden="true">
+				<span>{usageAxisLabel(points()[0]?.day ?? "")}</span>
+				<span>{usageAxisLabel(points()[Math.floor(points().length / 2)]?.day ?? "")}</span>
+				<span>{usageAxisLabel(points()[points().length - 1]?.day ?? "")}</span>
+			</div>
+			<div class="usage-legend">
+				<span class="usage-legend-item">
+					<span class="usage-swatch input" aria-hidden="true" />
+					Input
+				</span>
+				<span class="usage-legend-item">
+					<span class="usage-swatch output" aria-hidden="true" />
+					Output
+				</span>
+				<span class="usage-legend-hint">Hover a day for the exact split</span>
+			</div>
+		</div>
+	);
 }
 
 function UsageSection() {
@@ -888,9 +1051,23 @@ function UsageSection() {
 			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
 	};
 
-	const points = (): UsageChartPoint[] => usageChartPoints(usage.data?.days ?? []);
-	const chartMax = (): number => Math.max(1, ...points().map((point) => point.total));
-	const height = (tokens: number): string => `${(tokens / chartMax()) * 100}%`;
+	const totals = () => {
+		const models = usage.data?.models ?? [];
+		const inputTokens = models.reduce((sum, model) => sum + model.inputTokens, 0);
+		const outputTokens = models.reduce((sum, model) => sum + model.outputTokens, 0);
+		const requests = models.reduce((sum, model) => sum + model.requests, 0);
+		return { inputTokens, outputTokens, total: inputTokens + outputTokens, requests };
+	};
+	const percent = (value: number): string => {
+		const total = totals().total;
+		return total > 0 ? `${Math.round((value / total) * 100)}%` : "0%";
+	};
+	const perCall = (): string => {
+		const { total, requests } = totals();
+		return requests > 0 ? `${formatTokens(Math.round(total / requests))} tokens` : "—";
+	};
+	const lastActive = (): string =>
+		rows().reduce<string>((latest, row) => (row.lastUsedAt > latest ? row.lastUsedAt : latest), "");
 
 	return (
 		<section class="settings-section settings-wide">
@@ -908,55 +1085,47 @@ function UsageSection() {
 				<Show
 					when={rows().length > 0}
 					fallback={
-						<div class="settings-card">
+						<div class="settings-card usage-empty">
+							<span class="usage-empty-title">No tokens recorded yet</span>
 							<p class="settings-hint">
-								No usage recorded yet. Relay counts tokens from this version on; run a thread and come
-								back.
+								Relay counts tokens from this version on. Run a thread and this page fills in with daily
+								totals and a per-model breakdown.
 							</p>
 						</div>
 					}
 				>
-					<div class="settings-card">
-						<div class="usage-chart">
-							<div class="usage-chart-bars" role="img" aria-label="Tokens per day, input and output">
-								<For each={points()}>
-									{(point) => (
-										<div
-											class="usage-chart-bar"
-											title={`${usageDayLabel(point.day)}: ${formatTokens(point.total)} tokens`}
-										>
-											<span
-												class="usage-chart-output"
-												style={{ height: height(point.outputTokens) }}
-											/>
-											<span
-												class="usage-chart-input"
-												style={{ height: height(point.inputTokens) }}
-											/>
-										</div>
-									)}
-								</For>
-							</div>
-							<div class="usage-chart-axis">
-								<span>{usageDayLabel(points()[0]?.day ?? "")}</span>
-								<span>{usageDayLabel(points()[points().length - 1]?.day ?? "")}</span>
-							</div>
-							<div class="usage-legend">
-								<span class="usage-legend-item">
-									<span class="usage-swatch input" aria-hidden="true" />
-									Input
-								</span>
-								<span class="usage-legend-item">
-									<span class="usage-swatch output" aria-hidden="true" />
-									Output
-								</span>
-							</div>
-						</div>
+					<div class="usage-stats">
+						<UsageStat
+							label="Total tokens"
+							value={formatTokens(totals().total)}
+							hint={usage.data?.since ? `since ${usageAxisLabel(usage.data.since)}` : undefined}
+						/>
+						<UsageStat
+							label="Input"
+							value={formatTokens(totals().inputTokens)}
+							hint={percent(totals().inputTokens)}
+						/>
+						<UsageStat
+							label="Output"
+							value={formatTokens(totals().outputTokens)}
+							hint={percent(totals().outputTokens)}
+						/>
+						<UsageStat
+							label="Calls"
+							value={totals().requests.toLocaleString()}
+							hint={`${perCall()} per call`}
+						/>
+						<UsageStat
+							label="Models"
+							value={String(rows().length)}
+							hint={lastActive() ? `last ${formatRelativeTime(lastActive())}` : undefined}
+						/>
 					</div>
+					<UsageChart days={usage.data?.days ?? []} since={usage.data?.since ?? null} />
 					<div class="settings-card usage-table" role="table" aria-label="Usage per model">
 						<div class="usage-row head" role="row">
 							<span role="columnheader">Model</span>
-							<span role="columnheader">Served by</span>
+							<span role="columnheader">Share</span>
 							<span role="columnheader" class="num">
 								Tokens in
 							</span>
@@ -976,11 +1145,32 @@ function UsageSection() {
 						<For each={rows()}>
 							{(row) => (
 								<div class="usage-row" role="row">
-									<span class="usage-model" role="cell" title={row.model}>
-										{row.label}
+									<span class="usage-model" role="cell">
+										<span class="usage-model-name" title={row.model}>
+											{row.label}
+										</span>
+										<span class="usage-model-source">{row.source}</span>
 									</span>
-									<span class="usage-source" role="cell">
-										{row.source}
+									<span
+										class="usage-share-cell"
+										role="cell"
+										title={`${Math.round(row.share * 100)}% of tokens`}
+									>
+										<span class="usage-bar" aria-hidden="true">
+											<span
+												class="usage-bar-input"
+												style={{
+													width: `${(row.inputTokens / Math.max(1, totals().total)) * 100}%`,
+												}}
+											/>
+											<span
+												class="usage-bar-output"
+												style={{
+													width: `${(row.outputTokens / Math.max(1, totals().total)) * 100}%`,
+												}}
+											/>
+										</span>
+										<span class="usage-share-label">{Math.round(row.share * 100)}%</span>
 									</span>
 									<span class="num" role="cell" title={row.inputTokens.toLocaleString()}>
 										{formatTokens(row.inputTokens)}
@@ -990,14 +1180,11 @@ function UsageSection() {
 									</span>
 									<span class="num usage-total" role="cell" title={row.total.toLocaleString()}>
 										{formatTokens(row.total)}
-										<span class="usage-bar" aria-hidden="true">
-											<span class="usage-bar-fill" style={{ width: `${row.share * 100}%` }} />
-										</span>
 									</span>
 									<span class="num" role="cell">
 										{row.requests.toLocaleString()}
 									</span>
-									<span class="num" role="cell" title={formatExactTime(row.lastUsedAt)}>
+									<span class="num usage-last" role="cell" title={formatExactTime(row.lastUsedAt)}>
 										{formatRelativeTime(row.lastUsedAt)}
 									</span>
 								</div>
@@ -1251,7 +1438,12 @@ function SettingsPanel(props: { onBack: () => void }) {
 						</nav>
 
 						<div class="settings-body" ref={body}>
-							<div class="settings-page" role="tabpanel" aria-label={section()}>
+							<div
+								class="settings-page"
+								classList={{ "settings-page-wide": section() === "usage" }}
+								role="tabpanel"
+								aria-label={section()}
+							>
 								<Show when={section() === "account"}>
 									<div class="settings-stack">
 										<AccountSection user={user()} />

@@ -2286,11 +2286,160 @@ body {
 
 /* Usage */
 
+/* The usage tab is a dashboard: it gets the full pane width. */
+.settings-page-wide {
+	width: min(1180px, 100%);
+}
+
+.usage-stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+	gap: 0.75rem;
+}
+
+.usage-stat {
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	min-width: 0;
+	padding: 0.85rem 1rem;
+	background: var(--relay-surface, #101010);
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 10px;
+}
+
+.usage-stat-label {
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.68rem;
+	font-weight: 700;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+
+.usage-stat-value {
+	color: var(--relay-text, #f2f2f2);
+	font-size: 1.5rem;
+	font-weight: 700;
+	line-height: 1.2;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.01em;
+}
+
+.usage-stat-hint {
+	overflow: hidden;
+	color: var(--relay-text-dim, #808080);
+	font-size: 0.72rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.usage-chart-card {
+	gap: 0.85rem;
+	padding: 1.1rem 1.15rem 0.9rem;
+}
+
+.usage-chart-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 1rem;
+	flex-wrap: wrap;
+}
+
+.usage-chart-heading {
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	min-width: 0;
+}
+
+.usage-chart-title {
+	color: var(--relay-text, #f2f2f2);
+	font-size: 0.9rem;
+	font-weight: 700;
+}
+
+.usage-chart-sub {
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.74rem;
+}
+
+.usage-range {
+	display: inline-flex;
+	gap: 0.15rem;
+	padding: 0.15rem;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 7px;
+	background: var(--relay-background, #0a0a0a);
+}
+
+.usage-range-button {
+	background: transparent;
+	border: none;
+	border-radius: 5px;
+	color: var(--relay-text-dim, #808080);
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 0.72rem;
+	padding: 0.2rem 0.55rem;
+}
+
+.usage-range-button:hover {
+	color: var(--relay-text, #f2f2f2);
+}
+
+.usage-range-button.active {
+	background: var(--relay-surface-elevated, #181818);
+	color: var(--relay-text, #f2f2f2);
+}
+
+.usage-chart {
+	display: flex;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.usage-chart-y {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	flex-shrink: 0;
+	width: 2.6rem;
+	padding-bottom: 1px;
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.66rem;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	height: 168px;
+}
+
+.usage-chart-plot {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	height: 168px;
+}
+
+.usage-chart-grid {
+	position: absolute;
+	inset: 0;
+}
+
+.usage-chart-grid span {
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 1px;
+	background: var(--relay-border, #303030);
+	opacity: 0.55;
+}
+
 .usage-chart-bars {
+	position: absolute;
+	inset: 0;
 	display: flex;
 	align-items: flex-end;
 	gap: 2px;
-	height: 96px;
 }
 
 .usage-chart-bar {
@@ -2300,11 +2449,20 @@ body {
 	justify-content: flex-end;
 	min-width: 0;
 	height: 100%;
-	border-radius: 2px;
+	border-radius: 3px 3px 2px 2px;
 	overflow: hidden;
+	transition: opacity 120ms ease;
 }
 
-.usage-chart-bar:hover {
+.usage-chart-bar.empty::after {
+	content: "";
+	display: block;
+	height: 2px;
+	border-radius: 2px;
+	background: var(--relay-border, #303030);
+}
+
+.usage-chart-bar.hovered {
 	background: var(--relay-surface-elevated, #181818);
 }
 
@@ -2313,6 +2471,7 @@ body {
 	display: block;
 	width: 100%;
 	flex-shrink: 0;
+	transition: height 160ms ease;
 }
 
 .usage-chart-input {
@@ -2323,20 +2482,74 @@ body {
 	background: var(--relay-info, #a8a8b0);
 }
 
-.usage-chart-axis {
+.usage-chart-tip {
+	position: absolute;
+	top: 0.25rem;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+	min-width: 9.5rem;
+	padding: 0.5rem 0.6rem;
+	transform: translateX(-50%);
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 8px;
+	background: var(--relay-surface-elevated, #181818);
+	box-shadow: var(--relay-shadow-float, 0 6px 18px rgba(0, 0, 0, 0.4));
+	pointer-events: none;
+}
+
+.usage-chart-tip.flipped {
+	transform: translateX(-100%);
+	margin-left: -0.5rem;
+}
+
+/* Keep the first bar's tooltip inside the plot instead of hanging left. */
+.usage-chart-tip.start {
+	transform: translateX(0);
+}
+
+.usage-chart-tip-day {
+	color: var(--relay-text-muted, #c0c0c0);
+	font-size: 0.7rem;
+	font-weight: 700;
+}
+
+.usage-chart-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	color: var(--relay-text-dim, #808080);
+	font-size: 0.7rem;
+}
+
+.usage-chart-tip-row .num {
+	margin-left: auto;
+	color: var(--relay-text, #f2f2f2);
+	font-variant-numeric: tabular-nums;
+}
+
+.usage-chart-tip-row.total {
+	padding-top: 0.2rem;
+	border-top: 1px solid var(--relay-border, #303030);
+	color: var(--relay-text-muted, #c0c0c0);
+}
+
+.usage-chart-x {
 	display: flex;
 	justify-content: space-between;
-	margin-top: 0.35rem;
+	padding-left: 3.1rem;
 	color: var(--relay-text-faint, #606060);
-	font-size: 0.7rem;
+	font-size: 0.68rem;
 }
 
 .usage-legend {
 	display: flex;
+	align-items: center;
 	gap: 1rem;
-	margin-top: 0.6rem;
 	color: var(--relay-text-dim, #808080);
-	font-size: 0.75rem;
+	font-size: 0.74rem;
+	flex-wrap: wrap;
 }
 
 .usage-legend-item {
@@ -2345,10 +2558,17 @@ body {
 	gap: 0.4rem;
 }
 
+.usage-legend-hint {
+	margin-left: auto;
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.7rem;
+}
+
 .usage-swatch {
 	width: 9px;
 	height: 9px;
 	border-radius: 2px;
+	flex-shrink: 0;
 }
 
 .usage-swatch.input {
@@ -2367,13 +2587,19 @@ body {
 
 .usage-row {
 	display: grid;
-	grid-template-columns: minmax(9rem, 2fr) minmax(7rem, 1.2fr) repeat(4, minmax(4.5rem, 0.8fr)) minmax(5.5rem, 0.9fr);
+	grid-template-columns:
+		minmax(10rem, 2.2fr) minmax(7rem, 1.4fr) repeat(3, minmax(4.5rem, 0.7fr))
+		minmax(4rem, 0.6fr) minmax(5.5rem, 0.8fr);
 	align-items: center;
-	gap: 0.75rem;
-	min-width: 40rem;
+	gap: 1rem;
+	min-width: 46rem;
 	padding: 0.6rem 1rem;
 	border-bottom: 1px solid var(--relay-border, #303030);
 	font-size: 0.82rem;
+}
+
+.usage-row:not(.head):hover {
+	background: var(--relay-surface-elevated, #181818);
 }
 
 .usage-row:last-child {
@@ -2381,6 +2607,8 @@ body {
 }
 
 .usage-row.head {
+	padding-block: 0.7rem;
+	background: var(--relay-surface, #101010);
 	color: var(--relay-text-faint, #606060);
 	font-size: 0.68rem;
 	font-weight: 700;
@@ -2395,6 +2623,13 @@ body {
 }
 
 .usage-model {
+	display: flex;
+	flex-direction: column;
+	gap: 0.05rem;
+	min-width: 0;
+}
+
+.usage-model-name {
 	overflow: hidden;
 	color: var(--relay-text, #f2f2f2);
 	font-weight: 600;
@@ -2402,34 +2637,91 @@ body {
 	white-space: nowrap;
 }
 
-.usage-source {
+.usage-model-source {
 	overflow: hidden;
-	color: var(--relay-text-dim, #808080);
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.72rem;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.usage-total {
+.usage-share-cell {
 	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 0.25rem;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.usage-share-label {
+	color: var(--relay-text-dim, #808080);
+	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+	width: 2.2rem;
+	text-align: right;
+}
+
+.usage-total {
+	color: var(--relay-text, #f2f2f2);
+	font-weight: 700;
+}
+
+.usage-last {
+	color: var(--relay-text-dim, #808080);
 }
 
 .usage-bar {
-	display: block;
-	width: 100%;
-	height: 3px;
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	height: 5px;
 	border-radius: 999px;
 	background: var(--relay-border, #303030);
 	overflow: hidden;
 }
 
-.usage-bar-fill {
+.usage-bar-input {
 	display: block;
 	height: 100%;
-	border-radius: inherit;
 	background: var(--relay-brand, #c0c0c0);
+}
+
+.usage-bar-output {
+	display: block;
+	height: 100%;
+	background: var(--relay-info, #a8a8b0);
+}
+
+.usage-empty {
+	align-items: center;
+	text-align: center;
+	padding: 2.5rem 1.5rem;
+}
+
+.usage-empty-title {
+	color: var(--relay-text, #f2f2f2);
+	font-size: 0.92rem;
+	font-weight: 700;
+}
+
+.usage-empty .settings-hint {
+	max-width: 46ch;
+}
+
+/* Narrow panes: keep the chart readable, let the table scroll. */
+
+@media (max-width: 640px) {
+	.usage-chart-y {
+		height: 132px;
+	}
+
+	.usage-chart-plot {
+		height: 132px;
+	}
+
+	.usage-legend-hint {
+		display: none;
+	}
 }
 
 /* Forms */
