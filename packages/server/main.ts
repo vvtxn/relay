@@ -86,6 +86,17 @@ export async function startServer(): Promise<void> {
 					`max ${config.box.maxRunning} running, ${config.box.maxMemoryMiB} MiB budget)`,
 			);
 			console.log(`Session workspaces: ${config.box.workspaceRoot}`);
+			const secrets = config.box.secrets();
+			if (secrets.length === 0) {
+				console.warn(
+					"Box git credentials: none — the agent cannot push from boxes. " +
+						"Run `gh auth login` on this host or set RELAY_BOX_GITHUB_TOKEN.",
+				);
+			} else {
+				const envVars = [...new Set(secrets.map((secret) => secret.envVar))].join(", ");
+				const hosts = [...new Set(secrets.flatMap((secret) => secret.allowedHosts))].join(", ");
+				console.log(`Box git credentials: ${envVars} for ${hosts}`);
+			}
 		} catch (error) {
 			console.error(
 				"Box reconcile failed:",

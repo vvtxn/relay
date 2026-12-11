@@ -230,7 +230,10 @@ export interface BoxManagerConfig {
 	retentionMs: number;
 	/** Highest profile an agent may select. */
 	maxProfile: BoxProfile;
-	/** Host secrets injected into the runtime, never persisted in manifests. */
-	secrets: readonly BoxSecret[];
+	/**
+	 * Host secrets injected into the runtime, never persisted in manifests.
+	 * Resolved per lease so a host `gh auth login` applies without a restart.
+	 */
+	secrets: () => readonly BoxSecret[];
 	defaults: BoxSettings;
 }

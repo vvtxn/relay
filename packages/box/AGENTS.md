@@ -39,8 +39,9 @@ box/
 - Capacity is reserved atomically before runtime calls. Failed starts/resizes must release the reservation. Queued
   requests report their position through `BoxSpec.onQueued`.
 - Never copy host credentials into a box as plaintext. Sanitization runs on every new session workspace clone;
-  explicit env/secrets only. Local mode mirrors the host's `gh auth token` through the runtime secret mechanism, so the
-  guest sees a placeholder substituted only for the allowed git host.
+  explicit env/secrets only. Local mode, and cloud mode bound to loopback, mirror the host's `gh auth token` through
+  the runtime secret mechanism (re-read on each lease), so the guest sees a placeholder substituted only for the
+  allowed git host. A network-exposed server never reads the host's login.
 - The project directory and box data directory must not contain each other. Session workspace clones live under
   `RELAY_SESSION_WORKSPACE_ROOT`, which must not overlap the project directory either.
 - Session workspaces are self-contained clones. SSH remotes are rewritten to HTTPS inside the clone so token-based

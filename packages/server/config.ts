@@ -7,7 +7,7 @@ import type { ProviderKind } from "@vvtxn/relay/api/types.ts";
 import { homeDir, relayDir, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
 import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
-import type { BoxManagerConfig, BoxProfile } from "@vvtxn/box/types.ts";
+import type { BoxManagerConfig, BoxProfile, BoxSecret } from "@vvtxn/box/types.ts";
 import type { AuthMethod } from "@vvtxn/client/protocol.ts";
 
 /** Product mode. Cloud is the primary deployment; local is the self-hosted desktop mode. */
@@ -192,7 +192,7 @@ function hostGitHubToken(host: string): string | undefined {
 
 function boxConfigFromEnv(
 	env: Record<string, string | undefined>,
-	options: { flavor: RelayFlavor; defaultCwd: string },
+	options: { flavor: RelayFlavor; defaultCwd: string; mirrorHostGit: boolean },
 ): BoxManagerConfig {
 	const dataDir = expandHomePath(envValue(env, "RELAY_BOX_DATA_DIR") ?? join(relayDir(), "boxes"));
 	const cacheDir = expandHomePath(envValue(env, "RELAY_BOX_CACHE_DIR") ?? join(relayDir(), "box-cache"));
@@ -205,17 +205,24 @@ function boxConfigFromEnv(
 	const requestedProfile = boxProfileEnv(env.RELAY_BOX_PROFILE, "tiny", "RELAY_BOX_PROFILE");
 	const explicitToken =
 		envValue(env, "RELAY_BOX_GITHUB_TOKEN") ?? envValue(env, "GITHUB_TOKEN") ?? envValue(env, "GH_TOKEN");
-	// Local mode mirrors the host's `gh` session into the box pool: the token
-	// stays on the host and is substituted only for the git host. Cloud mode
-	// requires an explicit token because the server belongs to many users.
+	// A single-user server mirrors the operator's own `gh` session into the box
+	// pool: local mode always, and cloud mode while it is bound to loopback. The
+	// token stays on the host and is substituted only for the git host. A
+	// network-exposed server belongs to many users, so it never reads the host's
+	// login and needs an explicit token instead.
 	const gitHost =
 		envValue(env, "RELAY_BOX_GIT_HOST") ??
-		(options.flavor === "local" ? projectGitHost(options.defaultCwd) : undefined) ??
+		(options.mirrorHostGit ? projectGitHost(options.defaultCwd) : undefined) ??
 		"github.com";
-	const gitToken = explicitToken ?? (options.flavor === "local" ? hostGitHubToken(gitHost) : undefined);
 	// `gh` talks to api.github.com; git push uses github.com. Both must be
 	// allowed for the placeholder to be substituted.
 	const gitHosts = gitHost === "github.com" ? ["github.com", "api.github.com", "uploads.github.com"] : [gitHost];
+	// Resolved per lease: `gh auth login` or a rotated token applies to the next
+	// box instead of requiring a server restart. A changed set recreates the VM.
+	const resolveSecrets = (): readonly BoxSecret[] => {
+		const token = explicitToken ?? (options.mirrorHostGit ? hostGitHubToken(gitHost) : undefined);
+		return token ? [{ envVar: "GITHUB_TOKEN", value: token, allowedHosts: gitHosts }] : [];
+	};
 	const profile = profileRank(requestedProfile) > profileRank(maxProfile) ? maxProfile : requestedProfile;
 	const resources = profileResources(profile);
 	// Pause/stop/retention accept zero to disable that transition.
@@ -245,7 +252,7 @@ function boxConfigFromEnv(
 			365 * 24 * 60 * 60_000,
 		),
 		maxProfile,
-		secrets: gitToken ? [{ envVar: "GITHUB_TOKEN", value: gitToken, allowedHosts: gitHosts }] : [],
+		secrets: resolveSecrets,
 		defaults: {
 			image: env.RELAY_BOX_IMAGE?.trim() || "auto",
 			profile,
@@ -472,7 +479,13 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		secretKey,
 		secretKeyFile,
 		staticDir: envValue(env, "RELAY_STATIC_DIR") ?? null,
-		box: boxConfigFromEnv(env, { flavor, defaultCwd: defaultWorkspace.path }),
+		box: boxConfigFromEnv(env, {
+			flavor,
+			defaultCwd: defaultWorkspace.path,
+			// A loopback server runs as this user on this machine, so its boxes may
+			// use the operator's own `gh` login even in cloud mode.
+			mirrorHostGit: flavor === "local" || loopbackHost,
+		}),
 	};
 }
 

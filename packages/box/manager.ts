@@ -17,6 +17,7 @@ import type {
 	BoxManagerConfig,
 	BoxProfile,
 	BoxRuntime,
+	BoxSecret,
 	BoxSettings,
 	BoxSpec,
 	BoxState,
@@ -240,7 +241,8 @@ export class BoxManagerImpl implements BoxManager {
 			try: async () => {
 				const boxId = this.nextBoxId();
 				const normalized: BoxSpec = { ...spec, settings: this.normalizeSettings(spec.settings) };
-				const manifest = await this.withBoxLock(boxId, () => this.createManifest(normalized, boxId));
+				const secrets = this.config.secrets();
+				const manifest = await this.withBoxLock(boxId, () => this.createManifest(normalized, boxId, secrets));
 				const status = await this.statusInternal(boxId, manifest);
 				if (!status) throw new BoxError({ message: `Box ${boxId} disappeared after creation` });
 				return status;
@@ -413,16 +415,19 @@ export class BoxManagerImpl implements BoxManager {
 			}
 
 			const grantedBoxId = grant.boxId;
+			// Snapshot after the queue wait: a host `gh auth login` that happened
+			// while this request queued should be picked up by the lease.
+			const secrets = this.config.secrets();
 			try {
 				let manifest = this.store.load(grantedBoxId);
 				if (!manifest) {
 					const created = grant.isNew ? requestedSettings : settings;
 					manifest = await this.withBoxLock(grantedBoxId, () =>
-						this.createManifest({ ...spec, settings: created }, grantedBoxId),
+						this.createManifest({ ...spec, settings: created }, grantedBoxId, secrets),
 					);
 				}
 				const started = await this.withBoxLock(grantedBoxId, () =>
-					this.startBox(manifest as BoxManifest, signal),
+					this.startBox(manifest as BoxManifest, secrets, signal),
 				);
 				if (signal?.aborted) throw new BoxError({ message: "Box acquisition was cancelled" });
 				const status = await this.statusInternal(grantedBoxId, started);
@@ -754,7 +759,7 @@ export class BoxManagerImpl implements BoxManager {
 		this.schedulePump();
 	}
 
-	private async createManifest(spec: BoxSpec, boxId: string): Promise<BoxManifest> {
+	private async createManifest(spec: BoxSpec, boxId: string, secrets: readonly BoxSecret[]): Promise<BoxManifest> {
 		const normalized = this.normalizeSettings(spec.settings);
 		const dir = boxDir(this.config.dataDir, boxId);
 		const workspace = projectWorkspaceRoot(this.config.workspaceRoot, spec.ownerId, spec.projectCwd);
@@ -781,7 +786,7 @@ export class BoxManagerImpl implements BoxManager {
 			// clone is materialized by the workspace manager on first run.
 			mkdirSync(workspace, { recursive: true, mode: 0o700 });
 			const now = new Date().toISOString();
-			const hash = secretHash(this.config.secrets);
+			const hash = secretHash(secrets);
 			const manifest: BoxManifest = {
 				version: MANIFEST_VERSION,
 				boxId,
@@ -812,7 +817,11 @@ export class BoxManagerImpl implements BoxManager {
 		}
 	}
 
-	private async startBox(initial: BoxManifest, signal?: AbortSignal): Promise<BoxManifest> {
+	private async startBox(
+		initial: BoxManifest,
+		secrets: readonly BoxSecret[],
+		signal?: AbortSignal,
+	): Promise<BoxManifest> {
 		const checkAborted = (): void => {
 			if (signal?.aborted) throw new BoxError({ message: "Box start was cancelled" });
 		};
@@ -825,7 +834,7 @@ export class BoxManagerImpl implements BoxManager {
 		// Credentials are baked into a Microsandbox VM at creation. When the
 		// configured secret set changes (for example the host gh login), rebuild
 		// the VM so pushes can authenticate.
-		const hash = secretHash(this.config.secrets);
+		const hash = secretHash(secrets);
 		if ((manifest.secretHash ?? EMPTY_SECRET_HASH) !== hash) {
 			await this.runtime.destroy(manifest.sandboxName).catch(() => {});
 			const remaining = await this.runtime.status(manifest.sandboxName).catch(() => "absent" as const);
@@ -873,7 +882,7 @@ export class BoxManagerImpl implements BoxManager {
 						settings: manifest.settings,
 						workspace: manifest.workspacePath,
 						labels: this.labels(manifest.boxId),
-						secrets: this.config.secrets,
+						secrets,
 						maxCpus: this.config.maxCpus,
 						maxMemoryMiB: this.config.maxMemoryMiB,
 					});
@@ -900,7 +909,7 @@ export class BoxManagerImpl implements BoxManager {
 							settings: manifest.settings,
 							workspace: manifest.workspacePath,
 							labels: this.labels(manifest.boxId),
-							secrets: this.config.secrets,
+							secrets,
 							maxCpus: this.config.maxCpus,
 							maxMemoryMiB: this.config.maxMemoryMiB,
 						});

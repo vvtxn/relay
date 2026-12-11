@@ -83,10 +83,12 @@ Owns active runs, one per session:
   the host against it; `sandbox.ts` leases a box lazily on the first bash/browser call and pins that lease until the run
   finalizer, so services and browser checks share one VM. A run with no sandbox tool never holds a box. The original
   checkout is never modified; the agent commits and pushes to `main` from the workspace using git/gh (no pull requests),
-  after the user green-lights the push with proof of work shown in the session. In local mode the server mirrors the
-  host's `gh auth token` into the box's secret environment (the guest sees a
-  placeholder substituted only for the allowed git host). SSH remotes are rewritten to HTTPS inside the clone so the
-  token-based askpass helper works. A changed secret set recreates pooled VMs on their next lease.
+  after the user green-lights the push with proof of work shown in the session. Local mode, and cloud mode bound to
+  loopback, mirror the host's `gh auth token` into the box's secret environment (the guest sees a placeholder
+  substituted only for the allowed git host); a network-exposed server never reads the host login. The token is
+  re-read per lease, so `gh auth login` applies without a restart, and `main.ts` warns at startup when no git
+  credential is available. SSH remotes are rewritten to HTTPS inside the clone so the token-based askpass helper
+  works. A changed secret set recreates pooled VMs on their next lease.
 - Host runs (`RELAY_BOX=0`) execute directly on the host with no sandbox and no approval prompts; `main.ts` logs a
   warning at startup. In both modes the system prompt adds a one-line safety policy telling the agent to ask before
   actions that leave the box or are hard to undo
@@ -129,9 +131,9 @@ Active runs are never removed.
 
 The per-session project cwd comes from the client (CLI sends its terminal cwd); the durable session workspace is
 created lazily under `RELAY_SESSION_WORKSPACE_ROOT` and mounted into the project's box pool. File tools are confined to
-that workspace; bash is not (documented in relay core AGENTS.md). Local mode reads `gh auth token` for the project's
-origin host at startup so the box can push `main`; `RELAY_BOX_GITHUB_TOKEN` overrides it, and cloud mode never reads
-the host's login.
+that workspace; bash is not (documented in relay core AGENTS.md). Local mode and a loopback-bound cloud server read
+`gh auth token` for the project's origin host, re-resolved on every lease so the box can push `main`;
+`RELAY_BOX_GITHUB_TOKEN` overrides it, and a network-exposed server never reads the host's login.
 
 Workspace creation and registration run through `validateWorkspacePath` (core): the path must be an absolute, existing
 directory whose canonical (symlink-resolved) path sits within `config.workspaceRoots`. `handleCreateSession` stores the
