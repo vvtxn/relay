@@ -24,7 +24,25 @@ function normalizeServerUrl(value: string): string {
 	return parsed.toString().replace(/\/+$/, "");
 }
 
-/** `relay login [--server <url>]` — open the sign-in page and wait for the handoff. */
+/** True when the server origin is this machine (auto-auth can shadow the panel). */
+function isLoopbackOrigin(value: string): boolean {
+	try {
+		const host = new URL(value).hostname;
+		return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * `relay login [--server <url>]` — open the sign-in page and wait for the handoff.
+ *
+ * A loopback server can sign this machine in automatically as its local user;
+ * that is not a CLI session. On loopback, when GitHub is configured, login
+ * deliberately forces the GitHub flow so the terminal gets a real account token
+ * instead of the auto-seeded local identity. A hosted server keeps the normal
+ * panel so local accounts remain selectable.
+ */
 export async function runLoginCommand(args: string[]): Promise<void> {
 	let server: string | null = null;
 	for (let index = 0; index < args.length; index++) {
@@ -47,13 +65,29 @@ export async function runLoginCommand(args: string[]): Promise<void> {
 
 	const state = await ensureServer({ cwd: process.cwd() });
 	const status = await authStatus(state.url);
-	if (status.status === "authorized") {
+	if (status.status === "unreachable") {
+		throw new Error(`Cannot reach the Relay server at ${state.url} (${status.detail}).`);
+	}
+	if (status.status === "authorized" && status.via === "token") {
 		console.log(`Already signed in to ${state.url}.`);
 		return;
 	}
 
 	const health = await fetchHealth(state.url);
-	await signInThroughBrowser(state, `${signInHint(health?.authMethods ?? [])} to continue`);
+	const methods = health?.authMethods ?? [];
+	if (!methods.includes("github") && status.status === "authorized") {
+		// Local-only loopback server: this machine already acts as the local user,
+		// so there is no separate sign-in to perform.
+		console.log("This server signs this machine in automatically as its local user.");
+		console.log("Run `relay setup --cloud` to enable GitHub sign-in and cloud sync.");
+		return;
+	}
+
+	await signInThroughBrowser(
+		state,
+		`${signInHint(methods)} to continue`,
+		methods.includes("github") && isLoopbackOrigin(state.url) ? "github" : undefined,
+	);
 }
 
 /** `relay logout` — revoke the CLI's session token and clear the local handoff. */

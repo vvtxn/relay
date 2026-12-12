@@ -187,6 +187,18 @@ export function handleCliHandoff(services: ServerServices, request: HttpServerRe
 		if (site === "cross-site") return error(403, "Cross-site sign-in handoff rejected");
 
 		const url = requestUrl(request);
+		// `force=github` skips an existing session or loopback auto-auth so the
+		// terminal can deliberately sign in with GitHub even when local auth is
+		// enabled and would otherwise shadow the sign-in panel.
+		if (url.searchParams.get("force") === "github" && services.config.authMethods.includes("github")) {
+			const handoff = new URL(url.pathname, services.config.publicUrl);
+			for (const [key, value] of url.searchParams) {
+				if (key !== "force") handoff.searchParams.set(key, value);
+			}
+			const login = new URL("/api/auth/login", services.config.publicUrl);
+			login.searchParams.set("returnTo", `${handoff.pathname}${handoff.search}`);
+			return HttpServerResponse.redirect(login.toString());
+		}
 		const returnTo = `${url.pathname}${url.search}`;
 		const user = yield* resolveRequestUser(services, request);
 		if (!user) {

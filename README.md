@@ -204,18 +204,21 @@ shared deployment. A server offers one or both methods, decided at startup:
 - **GitHub** — enabled whenever `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` are set. The browser completes a
   GitHub App code + PKCE flow; the server issues an opaque session token (hashed at rest). Each account gets its own
   sessions, workspaces, boxes, and settings.
-- **Local accounts** — username/password accounts in the same database. Enabled automatically on a loopback server and
-  on a shared host with `RELAY_LOCAL_AUTH=1`. Passwords are hashed with scrypt and never stored in plaintext.
-  Visitors can create an account from the sign-in panel when `RELAY_LOCAL_SIGNUP=1` (default: on for loopback, off for
-  a shared host).
+- **Local accounts** — username/password accounts in the same database. Enabled automatically on a loopback server in
+  local mode or when GitHub is not configured; when GitHub credentials are set, GitHub is the default identity on
+  loopback too, and `RELAY_LOCAL_AUTH=1` offers both. A shared host always opts in with `RELAY_LOCAL_AUTH=1`.
+  Passwords are hashed with scrypt and never stored in plaintext. Visitors can create an account from the sign-in panel
+  when `RELAY_LOCAL_SIGNUP=1` (default: on for loopback, off for a shared host).
 
 Both methods mint the same session token, so the CLI, the web client, and the agent behave identically. The sign-in
 panel offers exactly what the server advertises through `GET /api/health`, and the CLI's `relay login` opens it and
 waits for the handoff. The handoff uses a one-time redirect to a loopback listener the CLI owns, so it also works
 against a Relay running on another machine.
 
-A loopback server also auto-authenticates its own machine as the seeded `local` user without a login, so plain local
-mode works immediately. Tokenless requests from another host are rejected (DNS-rebinding guard); a remote visitor must
+A loopback server in local mode (or one without GitHub credentials) auto-authenticates its own machine as the seeded
+`local` user without a login, so plain local mode works immediately. Once GitHub is configured that auto-auth is off by
+default, so the browser shows the GitHub sign-in panel; `relay login` forces the GitHub handoff even when local accounts
+are also enabled. Tokenless requests from another host are always rejected (DNS-rebinding guard); a remote visitor must
 sign in with GitHub or a local account.
 
 ### Backends

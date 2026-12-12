@@ -367,14 +367,18 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 	const publicUrl = resolvePublicUrl(env, hostname, port);
 
 	// Authentication is a set of methods, not a single mode: a server can offer
-	// GitHub, local accounts, or both. GitHub needs the App credentials; local
-	// auth is always available on loopback (the operator's own machine) and is
-	// opt-in elsewhere, where it means username/password accounts.
+	// GitHub, local accounts, or both. On loopback, local auto-auth is the
+	// default only when GitHub identity is not configured: a cloud server with
+	// GitHub should sign in as GitHub, otherwise the auto-seeded local user
+	// shadows the sign-in panel and owns the data. Explicit RELAY_LOCAL_AUTH
+	// still enables local accounts alongside GitHub; a non-loopback host always
+	// opts in.
 	const githubClientId = envValue(env, "GITHUB_APP_CLIENT_ID") ?? "";
 	const githubClientSecret = envValue(env, "GITHUB_APP_CLIENT_SECRET") ?? "";
 	const hasGithubCredentials = githubClientId !== "" && githubClientSecret !== "";
 	const loopbackHost = isLoopbackHost(hostname);
-	const localAuthEnabled = booleanEnv(env.RELAY_LOCAL_AUTH, loopbackHost, "RELAY_LOCAL_AUTH");
+	const localAuthDefault = loopbackHost && (flavor === "local" || !hasGithubCredentials);
+	const localAuthEnabled = booleanEnv(env.RELAY_LOCAL_AUTH, localAuthDefault, "RELAY_LOCAL_AUTH");
 	const authMethods: AuthMethod[] = [];
 	if (hasGithubCredentials) authMethods.push("github");
 	if (localAuthEnabled) authMethods.push("local");

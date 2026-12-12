@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { relayEnv, relayEnvFileName } from "@vvtxn/relay/core/env-file.ts";
+import { relayEnv } from "@vvtxn/relay/core/env-file.ts";
 import { type ServerConfig, serverConfigFromEnv } from "./config.ts";
 import { createServices } from "./services.ts";
 import { createAppLayer } from "./router.ts";
@@ -114,7 +114,10 @@ export async function startServer(): Promise<void> {
 
 	console.log(`Flavor: ${config.flavor}`);
 	console.log(`Build: ${config.build === "dev" ? "dev (source)" : "prod (installed)"}`);
-	console.log(`Environment: ${relayEnv()} (${relayEnvFileName()})`);
+	console.log(`Environment: ${relayEnv()}`);
+	if (config.build === "prod" && config.flavor === "local") {
+		console.log("Cloud sync: off. Run `relay setup --cloud` to enable GitHub sign-in and prod session sync.");
+	}
 	console.log(`Workspace: ${config.defaultCwd}`);
 	console.log(
 		`Workspace roots: ${config.workspaceRoots.length > 0 ? config.workspaceRoots.join(", ") : "(any directory)"}`,

@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { spawnDetached } from "@vvtxn/relay/core/command.ts";
 import type { AuthMethod, HealthResponse, SettingsResponse } from "@vvtxn/client/protocol.ts";
 import { readStoredSession, writeStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
-import { relayEnv, relayEnvFileName } from "@vvtxn/relay/core/env-file.ts";
+import { relayEnv } from "@vvtxn/relay/core/env-file.ts";
 import { serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { serverLogPath, serverStatePath } from "@vvtxn/relay/core/server-state.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
@@ -477,7 +477,11 @@ export async function ensureServer(options: { cwd: string }): Promise<ServerStat
 }
 
 export type AuthStatus =
-	| { status: "authorized" }
+	/**
+	 * `/api/me` resolved. `via` is `loopback` when the server signed this
+	 * machine in automatically and no CLI token was sent — not a real session.
+	 */
+	| { status: "authorized"; via: "token" | "loopback" }
 	/** The server answered but rejected the token (or none is stored). */
 	| { status: "unauthenticated" }
 	/** The server could not be reached or failed to resolve the session. */
@@ -496,7 +500,7 @@ export async function authStatus(serverUrl: string): Promise<AuthStatus> {
 			...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
 			signal: AbortSignal.timeout(5_000),
 		});
-		if (response.ok) return { status: "authorized" };
+		if (response.ok) return { status: "authorized", via: token ? "token" : "loopback" };
 		if (response.status === 401) return { status: "unauthenticated" };
 		return { status: "unreachable", detail: `the server returned ${response.status}` };
 	} catch (error) {
@@ -529,9 +533,13 @@ export async function ensureAuthenticated(state: ServerState): Promise<void> {
  * back with a token. The same flow works for a local or hosted server, so
  * `relay login` and the default command can sign in without shared cookies.
  */
-export async function signInThroughBrowser(state: ServerState, hint = "sign in to continue"): Promise<void> {
+export async function signInThroughBrowser(
+	state: ServerState,
+	hint = "sign in to continue",
+	force?: "github",
+): Promise<void> {
 	const webUrl = state.webUrl || state.url;
-	const handoff = await startBrowserHandoff(webUrl);
+	const handoff = await startBrowserHandoff(webUrl, force);
 	try {
 		console.log(`Opening ${webUrl} — ${hint}.`);
 		openBrowser(handoff.url);
@@ -558,7 +566,7 @@ interface BrowserHandoff {
 }
 
 /** Listen on a random loopback port for the token the server redirects back. */
-async function startBrowserHandoff(webUrl: string): Promise<BrowserHandoff> {
+async function startBrowserHandoff(webUrl: string, force?: "github"): Promise<BrowserHandoff> {
 	// The state ties the redirect to this process: a stray local request cannot
 	// inject a token into the CLI.
 	const state = randomBytes(24).toString("base64url");
@@ -615,6 +623,7 @@ async function startBrowserHandoff(webUrl: string): Promise<BrowserHandoff> {
 	const url = new URL("/api/auth/cli", webUrl);
 	url.searchParams.set("port", String(port));
 	url.searchParams.set("state", state);
+	if (force) url.searchParams.set("force", force);
 	return { url: url.toString(), waitForToken: () => tokenPromise, close: () => server.close() };
 }
 
@@ -770,7 +779,7 @@ export async function printStatus(): Promise<void> {
 	const alive = await isHealthy(state.url);
 	console.log(`Mode:      ${process.env.RELAY_FLAVOR === "local" ? "local" : "cloud"}`);
 	console.log(`Build:     ${serverBuild() === "dev" ? "dev (source)" : "prod (installed)"}`);
-	console.log(`Env:       ${relayEnv()} (${relayEnvFileName()})`);
+	console.log(`Env:       ${relayEnv()}`);
 	console.log(`Server:    ${state.url} (${alive ? "running" : "not responding"})`);
 	console.log(`Workspace: ${state.cwd}`);
 	console.log(`Web:       ${state.webUrl}`);

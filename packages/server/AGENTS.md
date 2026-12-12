@@ -150,19 +150,22 @@ the cwd before every run.
 A server offers one or both sign-in methods; `ServerConfig.authMethods` lists them and `/api/health` advertises them.
 
 - **Local accounts** — username/password accounts stored in `local_credentials` (scrypt hashes + per-account salt) and
-  mapped through the normal user store. Enabled automatically on a loopback server and on a shared host with
-  `RELAY_LOCAL_AUTH=1`; self-signup is `RELAY_LOCAL_SIGNUP` (default on for loopback, off elsewhere). Routes:
-  `POST /api/auth/local/login` and `POST /api/auth/local/register`.
+  mapped through the normal user store. Default on for a loopback server in local mode or without GitHub credentials;
+  when GitHub is configured, GitHub is the loopback default identity and `RELAY_LOCAL_AUTH=1` offers both. A shared
+  host always opts in with `RELAY_LOCAL_AUTH=1`; self-signup is `RELAY_LOCAL_SIGNUP` (default on for loopback, off
+  elsewhere). Routes: `POST /api/auth/local/login` and `POST /api/auth/local/register`.
 - **Loopback auto-auth** — the server seeds a stable `local` identity through the user store; a tokenless request whose
-  `Host` is loopback resolves to it without a login. A token always wins, so a signed-in local account applies even on
-  the operator's machine. A loopback-bound server with no GitHub method rejects non-loopback `Host` headers
-  (DNS-rebinding guard).
+  `Host` is loopback resolves to it without a login when local auth is enabled. A token always wins, so a signed-in
+  local account applies even on the operator's machine. A loopback-bound server with no GitHub method rejects
+  non-loopback `Host` headers (DNS-rebinding guard).
 - **GitHub** — the browser completes a **GitHub App** code + PKCE flow; the server maps the profile through
   `GitHubAuthProvider` → `DatabaseUserStore`. Enabled whenever the App credentials are set, in either backend.
 - **Sessions** — both methods mint the same opaque `relay_cloud_session` token (hashed at rest in `auth_sessions`).
   Non-browser clients send `Authorization: Bearer <token>`. `GET /api/auth/cli?port&state` is the browser → CLI
   handoff: it resolves the caller (redirecting unauthenticated browsers to `/?returnTo=…`), mints a token, and
-  redirects to the CLI's loopback listener. Loopback servers also write `~/.relay/session.json` directly on login.
+  redirects to the CLI's loopback listener; `&force=github` bypasses an existing session/auto-auth and starts the
+  GitHub flow so `relay login` never silently adopts the auto-seeded local user. Loopback servers also write
+  `~/.relay/session.json` directly on login.
   Browser requests that arrive through a loopback alias other than the one in `RELAY_PUBLIC_URL` (for example
   `localhost` instead of `127.0.0.1`) are redirected to the public origin before OAuth starts: the handshake cookies
   are host-only, while GitHub redirects to the configured callback origin.
@@ -286,11 +289,12 @@ summary when boxes are enabled.
 - Flavor: `RELAY_FLAVOR=cloud|local` (default cloud; set by the package scripts). Cloud selects the Turso backend;
   local selects SQLite. Both can offer GitHub and local-account sign-in.
 - Env profile: `RELAY_ENV=dev|prod` (default: the build) selects which `.env.<profile>` the launchers load; the server
-  itself only reads the resulting process environment. Startup prints `Environment: <profile> (<file>)`.
+  itself only reads the resulting process environment. Startup prints `Environment: <profile>`.
 - GitHub auth: enabled by `GITHUB_APP_CLIENT_ID` + `GITHUB_APP_CLIENT_SECRET` (required for a non-loopback host that
   offers GitHub sign-in). `TURSO_DB_URL` + `TURSO_DB_TOKEN` are required by the cloud backend.
-- Local auth: always available on loopback; `RELAY_LOCAL_AUTH=1` enables local accounts on a non-loopback host, and
-  `RELAY_LOCAL_SIGNUP=1` lets visitors create them (default on for loopback, off elsewhere).
+- Local auth: default on for loopback in local mode or when GitHub is not configured; with GitHub credentials it is off
+  on loopback unless `RELAY_LOCAL_AUTH=1`. A non-loopback host always requires `RELAY_LOCAL_AUTH=1`, and
+  `RELAY_LOCAL_SIGNUP=1` lets visitors create accounts (default on for loopback, off elsewhere).
 - Local: `RELAY_DB_PATH` (default `RELAY_DATA_DIR/relay.db`).
 - `RELAY_PUBLIC_URL` (OAuth callback base), `AUTH_SESSION_TTL_DAYS` (default 30)
 - Hardening: `RELAY_PUBLIC_URL` (HTTPS), `AUTH_ALLOWED_GITHUB`, and `RELAY_WORKSPACE_ROOTS`; a loopback server allows

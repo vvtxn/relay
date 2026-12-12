@@ -116,9 +116,11 @@ default command's flags), ensures a server exists (see above), then sets `RELAY_
 `app.tsx`. `relay attach <id>` is
 the explicit form: it opens the session, scopes the TUI to its canonical cwd, and sets `RELAY_CLI_SESSION`. It then
 checks `/api/me` (using the token handed over by the browser session in `~/.relay/session.json`). Loopback local auth
-resolves the local identity without a token, so this passes immediately; otherwise the CLI opens the server's
-`/api/auth/cli` handoff URL, listens on a random loopback port, and stores the token the browser redirect delivers
-(the panel offers GitHub and/or local accounts). This works for a hosted server too, where shared cookies do not apply.
+resolves the local identity without a token, so this passes immediately in local mode; otherwise the CLI opens the
+server's `/api/auth/cli` handoff URL, listens on a random loopback port, and stores the token the browser redirect
+delivers (the panel offers GitHub and/or local accounts). This works for a hosted server too, where shared cookies do
+not apply. `relay login` distinguishes a real token from loopback auto-auth and, on a loopback server, appends
+`force=github` to the handoff when GitHub is configured so it never silently adopts the local identity.
 `--workspace` is validated and registered server-side at this point; the server's
 canonical path becomes `RELAY_CLI_WORKSPACE`. It then checks `/api/settings` — if the default selection has no connected
 credential it opens the web Settings page and waits (`ensureApiKey`), so the TUI never starts in an unusable state.
