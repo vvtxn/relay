@@ -10,7 +10,6 @@
 		"pack": "vp pack"
 	},
 	"dependencies": {
-		"@libsql/client": "^0.18.0",
 		"@vvtxn/cli": "workspace:*",
 		"@vvtxn/relay": "workspace:*"
 	},

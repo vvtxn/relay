@@ -6,8 +6,8 @@
  *
  * - `web/`   — the built Solid SPA
  * - `fonts/` — the terminal/web font files
- * - `runtime/` — the native runtime packages: libSQL plus Microsandbox, with
- *   their linux-x64 native addons
+ * - `runtime/` — the native runtime packages: Microsandbox, with its
+ *   linux-x64 native addon
  *
  * Native packages are kept outside the bundle because native addons cannot be
  * loaded from SEA assets; `packages/local/main.ts` extracts them on first
@@ -95,7 +95,7 @@ function copyPackage(name: string, seen: Set<string>, fromPackageJson = relayPac
 		copyPackage(dependency, seen, packageJson);
 	}
 	/** Native packages for the Linux x64 target; loaded from the extracted runtime. */
-	const targetNative = new Set(["@libsql/linux-x64-gnu", "@superradcompany/microsandbox-linux-x64-gnu"]);
+	const targetNative = new Set(["@superradcompany/microsandbox-linux-x64-gnu"]);
 	for (const dependency of Object.keys(pkg.optionalDependencies ?? {})) {
 		// Other optional dependencies are for different platforms or type-only.
 		if (targetNative.has(dependency)) copyPackage(dependency, seen, packageJson);
@@ -121,7 +121,6 @@ function collectAssets(): Record<string, string> {
 
 rmSync(runtimeDir, { recursive: true, force: true });
 mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
-copyPackage("@libsql/client", new Set());
 // The box runtime is a NAPI module: its JS is bundled, but the native addon and
 // the package tree it loads from must exist on disk. Resolve it from the box
 // package so pnpm's virtual store is searched from the right place.

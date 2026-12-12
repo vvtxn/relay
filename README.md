@@ -78,8 +78,8 @@ pnpm build:sea
 ./dist/relay
 ```
 
-The executable needs no Node.js installation. It extracts its web/font/libSQL assets to `~/.relay/runtime/<version>` on
-first launch and runs the same fully local server as the CLI.
+The executable needs no Node.js installation. It extracts its web/font assets and the Microsandbox runtime to
+`~/.relay/runtime/<version>` on first launch and runs the same fully local server as the CLI.
 
 Server settings (`serverUrl` for the terminal client) are configured in `~/.relay/config.json`. The terminal palette
 defaults to `auto`: it is derived from the terminal's foreground, background, and ANSI colors when the terminal
@@ -170,7 +170,7 @@ pnpm relay serve       # foreground server from a source checkout
 
 Only the CLI and the `packages/local` SEA entry need bundling (Node cannot run TSX); everything else runs as native
 TypeScript under Node 26. The CLI bundle lives in `packages/cli/dist` and is produced by `pnpm relay` / `pnpm build`.
-`pnpm build:sea` embeds it, the web app, fonts, and the libSQL runtime in `dist/relay`.
+`pnpm build:sea` embeds it, the web app, fonts, and the Microsandbox runtime in `dist/relay`.
 
 ### Package Dependency Graph
 

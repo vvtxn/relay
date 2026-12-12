@@ -65,8 +65,7 @@ export class MicrosandboxRuntime implements BoxRuntime {
 	 * Load the SDK. A single executable extracts the package and its platform
 	 * addon under `RELAY_RUNTIME_ROOT` (a `.node` addon cannot live in the SEA
 	 * bundle, and a SEA cannot dynamic-import an external ES module). `require`
-	 * of the synchronous ESM package resolves from the extracted runtime the
-	 * same way libSQL does; source checkouts import the bundled/bare package.
+	 * of the synchronous ESM package resolves from the extracted runtime.
 	 */
 	private async loadModule(): Promise<MicrosandboxModule> {
 		const runtimeRoot = process.env.RELAY_RUNTIME_ROOT;

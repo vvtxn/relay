@@ -9,10 +9,10 @@ import { VERSION } from "@vvtxn/relay/version.ts";
  * Single-executable entry point.
  *
  * The SEA contains the CLI/server bundle plus `web/`, `fonts/`, and the
- * `runtime/` libSQL dependency tree. On first launch it extracts those assets
- * to a versioned directory under `~/.relay`, then points the normal server at
- * them. In a source checkout this is a no-op and the CLI runs from its usual
- * paths.
+ * `runtime/` Microsandbox dependency tree. On first launch it extracts those
+ * assets to a versioned directory under `~/.relay`, then points the normal
+ * server at them. In a source checkout this is a no-op and the CLI runs from its
+ * usual paths.
  */
 
 function runtimeRoot(): string {
@@ -60,8 +60,8 @@ function ensureRuntime(): void {
 				writeAsset(key, root);
 			}
 		}
-		// `createRequire` in the database layer resolves @libsql/client from
-		// this file's directory.
+		// `createRequire` in the box runtime resolves Microsandbox from this
+		// file's directory.
 		writeFileSync(join(root, "index.cjs"), "", { mode: 0o600 });
 		writeFileSync(marker, `${new Date().toISOString()}\n`, { mode: 0o600 });
 	}
@@ -70,9 +70,8 @@ function ensureRuntime(): void {
 	// may still point at source paths from development; never use those.
 	process.env.RELAY_STATIC_DIR = join(root, "web");
 	process.env.RELAY_FONT_DIR = join(root, "fonts");
-	process.env.RELAY_DB_MODULE = join(root, "index.cjs");
-	// Native runtime packages (libSQL, Microsandbox) live here and are loaded
-	// from disk by the bundled server.
+	// Native runtime packages (Microsandbox) live here and are loaded from disk
+	// by the bundled server.
 	process.env.RELAY_RUNTIME_ROOT = root;
 }
 

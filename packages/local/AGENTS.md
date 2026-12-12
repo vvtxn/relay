@@ -14,16 +14,17 @@ local/
 
 ## How it works
 
-- `scripts/build-sea.ts` builds the web app, copies the native runtime tree (libSQL and Microsandbox) into a temporary
-  directory, writes an asset manifest, and runs `vp -C packages/local pack`. Vite+ Pack's `exe` mode bundles everything
-  into one SEA.
+- `scripts/build-sea.ts` builds the web app, copies the native runtime tree (Microsandbox) into a temporary directory,
+  writes an asset manifest, and runs `vp -C packages/local pack`. Vite+ Pack's `exe` mode bundles everything into one
+  SEA.
 - The JS bundle is minified (`pack.minify`): the executable carries the whole server/CLI graph, and nothing reads the
   bundle text at runtime, so readability buys nothing there.
 - Assets are keyed `web/…`, `fonts/…`, and `runtime/…`. On first launch `main.ts` extracts them under
   `~/.relay/runtime/<version>/`.
-- Native addons cannot be loaded from SEA assets. `runtime/` contains the JS packages plus the linux-x64 addons
-  (`@libsql/linux-x64-gnu`, `@superradcompany/microsandbox-linux-x64-gnu`); `RELAY_DB_MODULE` points `createRequire` at
-  the extracted runtime and `RELAY_RUNTIME_ROOT` is the directory the box runtime imports from.
+- Native addons cannot be loaded from SEA assets. `runtime/` contains the Microsandbox JS package plus its linux-x64
+  addon (`@superradcompany/microsandbox-linux-x64-gnu`); `RELAY_RUNTIME_ROOT` is the directory the box runtime imports
+  from. SQLite needs no runtime assets: the database uses Node's built-in `node:sqlite` through
+  `@effect/sql-sqlite-node`.
 - `RELAY_STATIC_DIR` points at the extracted web build; `RELAY_FONT_DIR` points at the extracted fonts.
 - It reads the `prod` profile by default (`RELAY_ENV` overrides), loading `.env.prod` from the working directory,
   then `~/.relay`. The binary runs the same fully local server as the CLI.
@@ -32,8 +33,8 @@ local/
 ## Rules
 
 - Keep the package packaging-only. Server/auth/database behavior belongs in `packages/server`, `packages/relay`, etc.
-- Never statically import native packages (`@libsql/client`, `microsandbox`) anywhere the bundler can see them; they load
-  from the extracted runtime at runtime.
+- Never statically import the native `microsandbox` package anywhere the bundler can see it; it loads from the extracted
+  runtime at runtime.
 - Keep new runtime dependencies in the asset tree (the build script copies the dependency closure and the target
   platform's optional native packages).
 - The target is Linux x64 only for now. macOS/Windows would need their own native platform packages and SEA job.
