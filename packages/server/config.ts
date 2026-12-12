@@ -2,7 +2,6 @@
 
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { ProviderKind } from "@vvtxn/relay/api/types.ts";
 import { homeDir, relayDir, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
@@ -15,7 +14,6 @@ export type SettingsStoreBackend = "file" | "database";
 /** Embedded SQLite database backing sessions, workspaces, and usage. */
 export interface DatabaseBackend {
 	path: string;
-	url: string;
 }
 
 export interface ServerConfig {
@@ -256,11 +254,7 @@ function parseProvider(env: Record<string, string | undefined>): ProviderKind {
 
 function resolveDatabase(env: Record<string, string | undefined>, dataDir: string): DatabaseBackend {
 	const rawPath = envValue(env, "RELAY_DB_PATH") ?? join(dataDir, "relay.db");
-	const path = rawPath === ":memory:" ? rawPath : expandHomePath(rawPath);
-	return {
-		path,
-		url: path === ":memory:" ? "file::memory:" : pathToFileURL(path).href,
-	};
+	return { path: rawPath === ":memory:" ? rawPath : expandHomePath(rawPath) };
 }
 
 export function serverConfigFromEnv(env: Record<string, string | undefined> = { ...process.env }): ServerConfig {

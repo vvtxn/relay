@@ -1,7 +1,8 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { chmodSync, mkdirSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import * as SqlClient from "effect/sql/SqlClient";
 import type { BoxManager } from "@vvtxn/box/types.ts";
 import { Boxes, boxesLayer } from "@vvtxn/box/service.ts";
 import { createWorkspaceManager, type WorkspaceManager } from "@vvtxn/box/workspaces.ts";
@@ -17,7 +18,7 @@ import {
 	type OAuthCredential,
 	type UserSettingsStore,
 } from "@vvtxn/relay/core/index.ts";
-import { createDatabaseClient, type DatabaseClient } from "@vvtxn/relay/core/database.ts";
+import { databaseLayer, type DatabaseClient } from "@vvtxn/relay/core/database.ts";
 import { causeMessage, storeEffect, toStoreError, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import type { LlmModelSelection } from "@vvtxn/relay/core/llm-presets.ts";
 import { getLlmPreset } from "@vvtxn/relay/core/llm-presets.ts";
@@ -39,7 +40,6 @@ import { RunManager } from "./run.ts";
  */
 export interface ServerServices {
 	config: ServerConfig;
-	db: DatabaseClient;
 	userStore: DatabaseUserStore;
 	userSettings: UserSettingsStore;
 	sessionStore: DatabaseSessionStore;
@@ -48,6 +48,8 @@ export interface ServerServices {
 	/** The single local identity every request resolves to. */
 	localUser: AuthenticatedUser;
 	boxes: BoxManager;
+	/** Releases every layer resource (the database connection, box leases). */
+	shutdown: () => Promise<void>;
 }
 
 /** Base services plus the caller resolved for this request. */
@@ -60,7 +62,6 @@ export interface RequestServices extends ServerServices {
 // ---------------------------------------------------------------------------
 
 export class Config extends Context.Service<Config, ServerConfig>()("relay/server/Config") {}
-export class Database extends Context.Service<Database, DatabaseClient>()("relay/server/Database") {}
 export class UserStore extends Context.Service<UserStore, DatabaseUserStore>()("relay/server/UserStore") {}
 export class UserSettings extends Context.Service<UserSettings, UserSettingsStore>()("relay/server/UserSettings") {}
 export class SessionStore extends Context.Service<SessionStore, DatabaseSessionStore>()("relay/server/SessionStore") {}
@@ -74,28 +75,26 @@ export class Workspaces extends Context.Service<Workspaces, WorkspaceManager>()(
 const configLayer = (config: ServerConfig) => Layer.succeed(Config, config);
 
 /**
- * The shared database client. Relay uses one embedded SQLite file; the stores
- * cannot tell where it lives.
+ * The shared database client and its migrations. Relay uses one embedded SQLite
+ * file; the stores cannot tell where it lives.
  */
-const databaseLayer = Layer.effect(
-	Database,
+const database = Layer.unwrap(
 	Effect.gen(function* () {
 		const config = yield* Config;
 		if (config.database.path !== ":memory:") {
 			mkdirSync(dirname(config.database.path), { recursive: true, mode: 0o700 });
 		}
-		return createDatabaseClient({ url: config.database.url });
+		return databaseLayer(config.database.path);
 	}),
 );
 
 /**
- * All database stores, acquired in sequence on the shared client: `users`
- * backs the settings foreign key and concurrent DDL is best avoided.
- * Exported for advanced composition.
+ * All database stores, acquired in sequence on the shared client. Exported for
+ * advanced composition.
  */
 export const storesLayer = Layer.effectContext(
 	Effect.gen(function* () {
-		const db = yield* Database;
+		const db = yield* SqlClient.SqlClient;
 		const config = yield* Config;
 
 		const userStore = new DatabaseUserStore({ client: db });
@@ -273,7 +272,7 @@ function resolveLocalUser(userStore: DatabaseUserStore): Effect.Effect<Authentic
  * output available to consumers downstream.
  */
 export const serverLayer = (config: ServerConfig) => {
-	const base = databaseLayer.pipe(Layer.provideMerge(configLayer(config)));
+	const base = database.pipe(Layer.provideMerge(configLayer(config)));
 	const stores = storesLayer.pipe(Layer.provideMerge(base));
 	const boxes = boxesLayer(config.box).pipe(Layer.provideMerge(stores));
 	const workspaces = workspacesLayer.pipe(Layer.provideMerge(boxes));
@@ -281,14 +280,16 @@ export const serverLayer = (config: ServerConfig) => {
 };
 
 /**
- * Materializes the {@link ServerServices} bundle once for the process;
- * `main.ts` composes it into the HTTP application.
+ * Materializes the {@link ServerServices} bundle once for the process. The
+ * layers are built inside a scope this bundle owns, so the database connection
+ * and box runtime stay alive until {@link ServerServices.shutdown}.
  */
 export async function createServices(config: ServerConfig): Promise<ServerServices> {
-	return await Effect.runPromise(
+	const scope = Scope.makeUnsafe();
+	const context = await Effect.runPromise(Layer.build(serverLayer(config)).pipe(Scope.provide(scope)));
+	const services = await Effect.runPromise(
 		Effect.gen(function* () {
 			const serverConfig = yield* Config;
-			const db = yield* Database;
 			const userStore = yield* UserStore;
 			const userSettings = yield* UserSettings;
 			const sessionStore = yield* SessionStore;
@@ -312,7 +313,6 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 			const localUser = yield* resolveLocalUser(userStore);
 			return {
 				config: serverConfig,
-				db,
 				userStore,
 				userSettings,
 				sessionStore,
@@ -321,6 +321,10 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 				localUser,
 				boxes,
 			};
-		}).pipe(Effect.provide(serverLayer(config))),
+		}).pipe(Effect.provide(context)),
 	);
+	return {
+		...services,
+		shutdown: () => Effect.runPromise(Scope.close(scope, Exit.void)),
+	};
 }

@@ -126,14 +126,13 @@ export async function startServer(): Promise<void> {
 		shuttingDown = true;
 		void Effect.runPromise(services.boxes.shutdown())
 			.catch(() => {
-				// Best effort: the DB still needs to close and the process must exit.
+				// Best effort: the database still needs to close and the process must exit.
+			})
+			.then(() => services.shutdown())
+			.catch((error: unknown) => {
+				console.error("Failed to close the database:", error instanceof Error ? error.message : error);
 			})
 			.finally(() => {
-				try {
-					services.db.close();
-				} catch (error) {
-					console.error("Failed to close the database:", error instanceof Error ? error.message : error);
-				}
 				process.exit(0);
 			});
 	};

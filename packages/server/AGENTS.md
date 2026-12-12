@@ -45,8 +45,10 @@ Effect Layers; acquisition is sequential (config → database → stores → wor
 awaits each schema `ready` in order (`users` backs the settings foreign key, so that schema is created first).
 `UserSettings` is built by
 `createUserSettingsStore`: the file backend or the encrypted database store. `createServices(config)` materializes
-the bundle once for `main.ts`. The shared `Database` client is the libSQL
-driver against one embedded SQLite file. `main.ts` closes it on SIGTERM/SIGINT so SQLite checkpoints its WAL.
+the bundle once for `main.ts`, building the layers inside a `Scope` it owns and exposing `shutdown()` to close it. The
+shared SQL client is Effect's `node:sqlite` driver (`@effect/sql-sqlite-node`) against one embedded SQLite file, with
+the schema applied by `SqliteMigrator` in `packages/relay/core/database.ts`. `main.ts` calls `services.shutdown()` on
+SIGTERM/SIGINT, so the connection closes and SQLite checkpoints its WAL.
 
 ### HTTP (`router.ts`, `main.ts`)
 
