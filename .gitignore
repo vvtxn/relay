@@ -18,7 +18,8 @@ logs
 _.log
 report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
-# dotenv environment: one local `.env` plus the committed template
+# dotenv environment: per-profile `.env.dev` / `.env.prod` (plus a shared `.env`)
+# and the committed template
 .env
 .env.*
 !.env.example

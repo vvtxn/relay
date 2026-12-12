@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { getAsset, getAssetKeys, isSea } from "node:sea";
-import { parseEnv } from "node:util";
+import { RELAY_ENV_VAR, relayEnv, readEnvLayers } from "@vvtxn/relay/core/env-file.ts";
 import { relayDir } from "@vvtxn/relay/core/paths.ts";
 import { VERSION } from "@vvtxn/relay/version.ts";
 
@@ -78,23 +78,23 @@ function ensureRuntime(): void {
 
 function loadEnvFiles(): void {
 	if (!isSea()) return;
-	const files = [".env"];
+	// The installed executable is the `prod` profile unless the process
+	// environment overrides it explicitly.
+	const env = relayEnv();
 	// Most specific first: project cwd, then the home data dir. Values are only
-	// filled when absent, so process env > cwd .env > home .env.
+	// filled when absent, so process env > cwd files > home files, and within a
+	// directory `.env.<env>` overrides the shared `.env`.
 	const roots = [process.cwd(), relayDir()];
-	for (const file of files) {
-		for (const root of roots) {
-			try {
-				const values = parseEnv(readFileSync(join(root, file), "utf8"));
-				for (const [key, value] of Object.entries(values)) {
-					// Empty values count as unset, matching server config parsing.
-					if (value && (process.env[key] === undefined || process.env[key] === "")) process.env[key] = value;
-				}
-			} catch {
-				// Missing or malformed env files are ignored; explicit env still works.
-			}
+	for (const root of roots) {
+		const values = readEnvLayers(root, env);
+		for (const [key, value] of Object.entries(values)) {
+			// Empty values count as unset, matching server config parsing.
+			if (value && (process.env[key] === undefined || process.env[key] === "")) process.env[key] = value;
 		}
 	}
+	// Pin the resolved profile after loading: an env file must not be able to
+	// switch which profile children (and the background server) select.
+	process.env[RELAY_ENV_VAR] = env;
 }
 
 function applyLocalDefaults(): void {

@@ -134,10 +134,10 @@ once a user, session, and server info exist. `info.webUrl` powers the "Open in B
 
 `relay setup` is the mode picker for installed binaries (source checkouts still choose via `pnpm relay` vs
 `pnpm relay:local`). It merges `RELAY_FLAVOR` plus, for cloud sync, `TURSO_DB_URL`/`TURSO_DB_TOKEN` and
-`GITHUB_APP_*` into the target `.env` (`~/.relay/.env` in a SEA, the cwd `.env` from source), stops both flavors'
-background servers (they share one port), and validates cloud mode by starting the server and checking `/api/health`
-for `flavor: "cloud"` + a GitHub auth method. Secret fields are prompted without echo; non-interactive runs read the
-values from the environment and require `--local` or `--cloud`.
+`GITHUB_APP_*` into the active profile file (`~/.relay/.env.prod` in a SEA, the cwd `.env.dev` from source), stops both
+flavors' background servers (they share one port), and validates cloud mode by starting the server and checking
+`/api/health` for `flavor: "cloud"` + a GitHub auth method. Secret fields are prompted without echo; non-interactive
+runs read the values from the environment and require `--local` or `--cloud`.
 
 ### Multi-client operation
 

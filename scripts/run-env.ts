@@ -1,25 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { parseEnv } from "node:util";
+import { RELAY_ENV_VAR, relayEnv, readEnvLayers } from "../packages/relay/core/env-file.ts";
 
 /**
  * Environment loader for source commands.
  *
- * Relay uses one `.env` (gitignored) plus `.env.example`. Files are resolved
- * from the main worktree, the current worktree root, and the working directory;
- * the process environment always wins. Usage:
+ * Relay reads an environment profile selected by `RELAY_ENV` (default: the
+ * build — `dev` for a source checkout). Each directory contributes a shared
+ * `.env` plus an environment-specific `.env.<env>` (`.env.dev` for `pnpm
+ * relay`), with the specific file winning per key. Files are resolved from the
+ * main worktree, the current worktree root, and the working directory; the
+ * process environment always wins. Usage:
  *
  *   node scripts/run-env.ts <entrypoint> [args...]
  */
-
-function readEnvFile(path: string): Record<string, string | undefined> | null {
-	try {
-		return parseEnv(readFileSync(path, "utf8"));
-	} catch {
-		return null;
-	}
-}
 
 function gitOutput(cwd: string, args: string[]): string | null {
 	try {
@@ -34,10 +27,10 @@ function gitOutput(cwd: string, args: string[]): string | null {
 }
 
 /**
- * Directories to read `.env` from, least to most specific: the main worktree,
- * the current worktree root, then the working directory. Gitignored env files
- * are not copied into linked worktrees, so falling back to the main checkout
- * keeps `pnpm relay` working there.
+ * Directories to read env files from, least to most specific: the main
+ * worktree, the current worktree root, then the working directory. Gitignored
+ * env files are not copied into linked worktrees, so falling back to the main
+ * checkout keeps `pnpm relay` working there.
  */
 function envRoots(cwd: string): string[] {
 	const current = gitOutput(cwd, ["rev-parse", "--show-toplevel"])?.trim();
@@ -50,18 +43,16 @@ function envRoots(cwd: string): string[] {
 }
 
 function loadEnv(processEnv: Record<string, string | undefined>): Record<string, string> {
+	const env = relayEnv(processEnv);
 	const merged: Record<string, string> = {};
 	for (const root of envRoots(process.cwd())) {
-		const values = readEnvFile(join(root, ".env"));
-		if (!values) continue;
-		for (const [key, value] of Object.entries(values)) {
-			// Empty values count as unset, matching server config parsing.
-			if (value) merged[key] = value;
-		}
+		Object.assign(merged, readEnvLayers(root, env));
 	}
 	for (const [key, value] of Object.entries(processEnv)) {
 		if (value) merged[key] = value;
 	}
+	// Make the resolved profile explicit for the server and every child process.
+	merged[RELAY_ENV_VAR] = env;
 	return merged;
 }
 

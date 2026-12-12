@@ -121,17 +121,17 @@ after the CLI exits, so the browser stays available.
 2. **GitHub App** client id and secret. The App needs the callback `http://127.0.0.1:7433/api/auth/callback` and
    Email addresses set to _Read-only_ under Account permissions. `relay setup` prints this recipe before prompting.
 
-It writes `~/.relay/.env`, restarts into cloud mode, and validates the result through `/api/health`. Sessions and users
-then live in Turso, and GitHub (plus local accounts, if you enable them) provides identity. **The agent and its boxes
-still run on this machine.** Switch back at any time with `relay setup --local`.
+It writes `~/.relay/.env.prod`, restarts into cloud mode, and validates the result through `/api/health`. Sessions and
+users then live in Turso, and GitHub (plus local accounts, if you enable them) provides identity. **The agent and its
+boxes still run on this machine.** Switch back at any time with `relay setup --local`.
 
 A source checkout picks the mode with the package script instead: `pnpm relay:local` (SQLite) or `pnpm relay` (cloud
-sync). Both read the repo's `.env`, and `pnpm relay setup --cloud` writes it for you.
+sync). Both read the repo's `.env.dev`, and `pnpm relay setup --cloud` writes it for you.
 
 ### Manual configuration
 
-The installed binary reads `~/.relay/.env`; a source checkout reads the repo's `.env` (`.env.example` documents every
-key; process environment wins). Cloud sync needs:
+The installed binary reads `~/.relay/.env.prod`; a source checkout reads the repo's `.env.dev` (`.env.example` documents
+every key; process environment wins). Cloud sync needs:
 
 ```dotenv
 RELAY_FLAVOR=cloud
@@ -142,6 +142,19 @@ GITHUB_APP_CLIENT_SECRET=...
 ```
 
 Everything else has safe defaults.
+
+### Environments and databases
+
+Relay selects an env profile with `RELAY_ENV=dev|prod`, defaulting to the build: source runs (`pnpm relay`) are `dev`,
+the installed executable is `prod`. Each profile loads `.env.<profile>`; a shared `.env` holds cross-environment
+defaults and is overridden per key. Source runs search the main worktree, the current worktree, then the working
+directory (later wins); the installed binary searches the working directory, then `~/.relay` (the working directory
+wins).
+
+Keep `TURSO_DB_URL` pointing at a different database per profile — for example `relay` in `.env.dev` and `relay-prod` in
+`.env.prod` — so development cannot write production data. Setting `RELAY_ENV` in the process environment overrides the
+build default, e.g. to run the source build against the production database on purpose. The server's startup banner and
+`relay status` print the active profile.
 
 ### Everyday commands
 
@@ -178,7 +191,7 @@ redirects to that origin, so OAuth cookies stay on the host GitHub redirects bac
 Foreground servers:
 
 ```bash
-relay serve              # foreground server (mode comes from setup / .env)
+relay serve              # foreground server (mode comes from setup / .env.prod)
 pnpm relay:local serve   # source checkout, local mode
 pnpm relay serve         # source checkout, cloud sync mode
 ```
@@ -225,8 +238,8 @@ sign in with GitHub or a local account.
      email; the profile itself needs no permission).
    - Optionally enable **Request user authorization (OAuth) during installation**.
    - GitHub Apps use fine-grained permissions, so no OAuth `scope` is requested.
-2. Put the App's **client ID** and **client secret** (not the App ID or private key) in `~/.relay/.env` for the
-   installed binary, or the repo's `.env` for a source checkout:
+2. Put the App's **client ID** and **client secret** (not the App ID or private key) in `~/.relay/.env.prod` for the
+   installed binary, or the repo's `.env.dev` for a source checkout:
 
    ```dotenv
    GITHUB_APP_CLIENT_ID="..."
@@ -239,8 +252,8 @@ sign in with GitHub or a local account.
 
 ### Hardening
 
-These are user-specific, so put them in `~/.relay/.env` (installed binary) or the repo's `.env` (source). When the
-server binds a non-loopback `RELAY_HOST`, **it refuses to start unless the public URL and workspace roots are set**,
+These are user-specific, so put them in `~/.relay/.env.prod` (installed binary) or the repo's `.env.dev` (source). When
+the server binds a non-loopback `RELAY_HOST`, **it refuses to start unless the public URL and workspace roots are set**,
 and GitHub auth additionally requires an allowlist. On loopback they are optional.
 
 - `RELAY_PUBLIC_URL` — the HTTPS origin GitHub redirects back to (must match the GitHub App callback URL).
@@ -544,8 +557,9 @@ Tag-based releases via GitHub Actions (`.github/workflows/release.yml`):
 3. `git tag v<version> && git push --tags`
 4. CI verifies checks, builds `dist/relay`, and attaches the executable + checksum to the GitHub Release
 
-Relay reads its configuration from the runtime environment (loaded from `.env`). Local mode needs no cloud variables;
-Turso session sync adds `TURSO_DB_URL`/`TURSO_DB_TOKEN` and `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET`. The
+Relay reads its configuration from the runtime environment (loaded from `.env.<profile>`: `.env.dev` for source runs,
+`~/.relay/.env.prod` for the release). Local mode needs no cloud variables; Turso session sync adds
+`TURSO_DB_URL`/`TURSO_DB_TOKEN` and `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET`. The
 server-wide `LLM_PROVIDER`/`LLM_BASE_URL`/`LLM_MODEL` are the fallback ("Server default"). Each user picks a provider
 preset and model in the web Settings page; the LLM API key is per user, encrypted at rest, kept in local files by
 default, and bound to the selected preset. `RELAY_SETTINGS_STORE=database` keeps it in the database instead, while

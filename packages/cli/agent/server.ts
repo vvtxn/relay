@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { spawnDetached } from "@vvtxn/relay/core/command.ts";
 import type { AuthMethod, HealthResponse, SettingsResponse } from "@vvtxn/client/protocol.ts";
 import { readStoredSession, writeStoredSession } from "@vvtxn/relay/core/auth/session-file.ts";
+import { relayEnv, relayEnvFileName } from "@vvtxn/relay/core/env-file.ts";
 import { serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { serverLogPath, serverStatePath } from "@vvtxn/relay/core/server-state.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
@@ -769,6 +770,7 @@ export async function printStatus(): Promise<void> {
 	const alive = await isHealthy(state.url);
 	console.log(`Mode:      ${process.env.RELAY_FLAVOR === "local" ? "local" : "cloud"}`);
 	console.log(`Build:     ${serverBuild() === "dev" ? "dev (source)" : "prod (installed)"}`);
+	console.log(`Env:       ${relayEnv()} (${relayEnvFileName()})`);
 	console.log(`Server:    ${state.url} (${alive ? "running" : "not responding"})`);
 	console.log(`Workspace: ${state.cwd}`);
 	console.log(`Web:       ${state.webUrl}`);

@@ -20,6 +20,7 @@ core/
 ├── llm-presets.ts        # Browser-pure provider presets, model lists, auth styles, and selection resolution
 ├── effect.ts             # Shared Effect helpers: attempt, causeMessage, StoreError, storeEffect
 ├── env.ts                # scrubbedAgentEnv(): credential-free environment for tool subprocesses
+├── env-file.ts           # RELAY_ENV profile + `.env.<env>` / shared `.env` loading (dev vs prod)
 ├── database.ts           # Shared libSQL client factory (local file or Turso) used by every store
 ├── auth/                 # Identity + sessions
 │   ├── types.ts          # AuthIdentity, AuthenticatedUser, AuthProvider, UserStore, UserDirectory

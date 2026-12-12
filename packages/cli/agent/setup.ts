@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { isSea } from "node:sea";
 import { parseEnv } from "node:util";
+import { relayEnvFileName } from "@vvtxn/relay/core/env-file.ts";
 import { relayDir } from "@vvtxn/relay/core/paths.ts";
 import { DEFAULT_SERVER_URL, config, defaultServerUrl } from "./config.ts";
 import { ensureServer, fetchHealth, stopServerIfRunning } from "./server.ts";
@@ -15,8 +16,10 @@ import { ensureServer, fetchHealth, stopServerIfRunning } from "./server.ts";
  *    agent and its boxes keep running on this machine. "Cloud" is a database,
  *    not a computer.
  *
- * The choice is persisted to `.env` and takes effect on the next launch; the
- * command restarts the background server so the new mode is validated now.
+ * The choice is persisted to the active env file (`.env.dev` from a source
+ * checkout, `~/.relay/.env.prod` for the installed binary) and takes effect on
+ * the next launch; the command restarts the background server so the new mode
+ * is validated now.
  */
 
 const USAGE = `Usage: relay setup [--local | --cloud]
@@ -27,18 +30,19 @@ Configures how this Relay installation runs.
   2. Sync via your cloud     Turso stores sessions and GitHub signs users in;
                              the agent and its boxes still run on this machine.
 
-The choice is saved to relay's .env file. --cloud prompts for the Turso and
-GitHub App values; when run non-interactively it reads them from the
-environment instead.`;
+The choice is saved to Relay's active env file (.env.dev from a source
+checkout, ~/.relay/.env.prod for the installed binary). --cloud prompts for
+the Turso and GitHub App values; when run non-interactively it reads them from
+the environment instead.`;
 
 interface EnvFile {
 	lines: string[];
 	values: Record<string, string | undefined>;
 }
 
-/** The .env the running form of Relay actually reads. */
+/** The env file the running form of Relay actually reads (`.env.dev` or `.env.prod`). */
 function envPath(): string {
-	return isSea() ? join(relayDir(), ".env") : join(process.cwd(), ".env");
+	return join(isSea() ? relayDir() : process.cwd(), relayEnvFileName());
 }
 
 function readEnvFile(): EnvFile {
@@ -319,7 +323,9 @@ async function configureCloud(interactive: boolean): Promise<void> {
 	}
 	const health = await fetchHealth(state.url);
 	if (!health || health.flavor !== "cloud") {
-		throw new Error(`The server at ${state.url} did not start in cloud mode. Check its log and ~/.relay/.env.`);
+		throw new Error(
+			`The server at ${state.url} did not start in cloud mode. Check its log and ~/.relay/.env.prod.`,
+		);
 	}
 	const methods = Array.isArray(health.authMethods) ? health.authMethods : [];
 	if (!methods.includes("github")) {

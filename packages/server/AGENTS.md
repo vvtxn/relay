@@ -285,6 +285,8 @@ summary when boxes are enabled.
 - `RELAY_LLM_ALLOW_CUSTOM=1` enables user-supplied base URLs outside local mode (SSRF surface; local defaults to on).
 - Flavor: `RELAY_FLAVOR=cloud|local` (default cloud; set by the package scripts). Cloud selects the Turso backend;
   local selects SQLite. Both can offer GitHub and local-account sign-in.
+- Env profile: `RELAY_ENV=dev|prod` (default: the build) selects which `.env.<profile>` the launchers load; the server
+  itself only reads the resulting process environment. Startup prints `Environment: <profile> (<file>)`.
 - GitHub auth: enabled by `GITHUB_APP_CLIENT_ID` + `GITHUB_APP_CLIENT_SECRET` (required for a non-loopback host that
   offers GitHub sign-in). `TURSO_DB_URL` + `TURSO_DB_TOKEN` are required by the cloud backend.
 - Local auth: always available on loopback; `RELAY_LOCAL_AUTH=1` enables local accounts on a non-loopback host, and

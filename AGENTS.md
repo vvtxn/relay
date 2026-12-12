@@ -123,15 +123,17 @@ syntax that requires transformation. The CLI and the single-executable entry are
 
 ### Environment
 
-Relay has one gitignored `.env`; process env wins. `scripts/run-env.ts` reads `.env` from the working directory, the
-current worktree root, then the main worktree root, so linked worktrees pick up the main checkout's secrets.
+Relay reads a per-build env profile selected by `RELAY_ENV=dev|prod` (default: the build — `dev` for source runs, `prod`
+for the installed executable). Each profile loads `.env.<profile>`; a shared `.env` supplies cross-environment defaults
+and is overridden per key. Process env always wins. `scripts/run-env.ts` searches the main worktree, the current
+worktree root, then the working directory (later wins), so linked worktrees pick up the main checkout's secrets; the SEA
+entry searches the working directory, then `~/.relay`. Keep the two profiles on different Turso databases (for example
+`relay` for `dev`, `relay-prod` for `prod`). `packages/relay/core/env-file.ts` owns the resolution.
 
-- `pnpm relay` — cloud backend (Turso); needs `TURSO_DB_URL`/`TURSO_DB_TOKEN`. GitHub sign-in is enabled by
-  `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET`.
+- `pnpm relay` — cloud backend (Turso) under the `dev` profile; needs `TURSO_DB_URL`/`TURSO_DB_TOKEN`. GitHub sign-in is
+  enabled by `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET`.
 - `pnpm relay:local` — local backend (SQLite); ignores Turso/GitHub credentials and auto-authenticates loopback.
-- `.env.example` — template for every key.
-
-There are no development/production env files and no `RELAY_ENV` mode.
+- `.env.example` — template for every key; copy to `.env.dev` (source) or `~/.relay/.env.prod` (installed binary).
 
 ### Skills
 
