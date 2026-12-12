@@ -1,4 +1,4 @@
-import { entriesToUIMessages, getToolDisplayName } from "@vvtxn/relay/core/display.ts";
+import { entriesToUIMessages, getToolDisplayName, type UIMessage } from "@vvtxn/relay/core/display.ts";
 import type { ConfigResponse, LlmModelSelection, ServerEvent } from "@vvtxn/client/protocol.ts";
 import {
 	applyServerEvent,
@@ -8,7 +8,7 @@ import {
 	type SessionStreamState,
 	viewMessages,
 } from "@vvtxn/client/session-state.ts";
-import { batch, signal } from "@preact/signals-core";
+import { batch, signal, untracked } from "@preact/signals-core";
 import { run } from "#/tui/render/index.ts";
 import { Box, CommandPalette, ScrollArea, Spinner, Text, TextInput, WelcomeScreen } from "#/tui/render/components.tsx";
 import { getHookKey, hasCleanup, setCleanup, useSignal, useSignalEffect } from "#/tui/render/hooks/signals.ts";
@@ -28,7 +28,7 @@ import { MessageView, ToolBundleView } from "./components/chat.tsx";
 import { DiffViewer } from "./components/diff.tsx";
 import { prettyDiff, type DiffView } from "@vvtxn/relay/core/diff-view.ts";
 import { collectSessionDiffs, type SessionDiff } from "./diffs.ts";
-import { bundleTranscript } from "./tool-bundle.ts";
+import { bundleTranscript, type TranscriptBlock } from "./tool-bundle.ts";
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -95,6 +95,35 @@ function formatStatus(state: SessionStreamState): string {
 // Main App
 // ---------------------------------------------------------------------------
 
+interface TranscriptView {
+	messages: UIMessage[];
+	blocks: TranscriptBlock[];
+	hasDiffs: boolean;
+}
+
+/**
+ * Transcript rows depend only on the committed stream state, so they are
+ * derived once per state object. A palette keystroke, spinner tick, or any
+ * other signal write re-invokes `App`, but reusing this view keeps those
+ * frames from re-folding the whole history (`viewMessages` +
+ * `bundleTranscript` + the diff scan). Keyed by state identity, so entries
+ * are evicted with the state itself.
+ */
+const transcriptCache = new WeakMap<SessionStreamState, TranscriptView>();
+
+function transcriptView(state: SessionStreamState): TranscriptView {
+	const cached = transcriptCache.get(state);
+	if (cached) return cached;
+	const messages = viewMessages(state);
+	const view: TranscriptView = {
+		messages,
+		blocks: bundleTranscript(messages),
+		hasDiffs: messages.some((message) => message.toolCalls?.some((call) => call.diff !== undefined)),
+	};
+	transcriptCache.set(state, view);
+	return view;
+}
+
 interface AppProps {
 	onQuit: () => void;
 	initialSessionId: string;
@@ -111,6 +140,8 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 	const stream = useSignal<SessionStreamState>(initialSessionStreamState);
 	const modelSelection = useSignal<LlmModelSelection | null>(null);
 	const escPrimed = useSignal(false);
+	/** True while any modal (palette or diff review) owns the screen. */
+	const modalActive = useSignal(false);
 
 	// The TUI re-invokes component functions on every render, so cross-render
 	// state lives in persisted signals. `sync.pending` accumulates events off
@@ -139,8 +170,13 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 	} | null>(null);
 
 	const pushStream = () => {
-		stream.value = sync.value.pending;
 		sync.value.syncing = false;
+		// A modal owns the frame while it is open: events keep folding into
+		// `sync.pending`, and the close effect below pushes one fresh commit.
+		// This keeps dialog keystrokes from competing with 50ms stream flushes
+		// painting a transcript that the opaque overlay hides anyway.
+		if (modalActive.value) return;
+		stream.value = sync.value.pending;
 	};
 
 	const syncStream = (force = false) => {
@@ -150,7 +186,7 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 			pushStream();
 			return;
 		}
-		if (sync.value.syncing) return;
+		if (sync.value.syncing || modalActive.value) return;
 		sync.value.syncing = true;
 		sync.value.timer = setTimeout(() => {
 			sync.value.timer = null;
@@ -254,7 +290,8 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 	// -----------------------------------------------------------------------
 
 	const openDiffViewer = (index?: number) => {
-		const diffs = collectSessionDiffs(viewMessages(stream.value));
+		// Read pending state so diffs folded behind a frozen overlay are included.
+		const diffs = collectSessionDiffs(viewMessages(sync.value.pending));
 		if (diffs.length === 0) return;
 		const next = Math.max(0, Math.min(index ?? diffs.length - 1, diffs.length - 1));
 		const diff = diffs[next];
@@ -266,7 +303,7 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 		const current = diffViewer.value;
 		if (!current) return;
 		// Rebuild so changes that arrived while the overlay was open are included.
-		const diffs = collectSessionDiffs(viewMessages(stream.value));
+		const diffs = collectSessionDiffs(viewMessages(sync.value.pending));
 		if (diffs.length === 0) {
 			diffViewer.value = null;
 			return;
@@ -367,6 +404,15 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 	const fileMentionStart = useSignal<number | null>(null);
 	const projectFiles = useProjectFiles(() => sessionId.value);
 
+	// Index files eagerly (once per workspace) so `@` opens with data present
+	// instead of an empty list that fills in a moment later. `untracked` keeps
+	// the hook's status/cache reads off this effect's dependency set.
+	useSignalEffect(() => {
+		const id = sessionId.value;
+		if (!id) return;
+		untracked(() => projectFiles.startIndexing());
+	});
+
 	const threadItems = useSignal<CommandPaletteItem[]>([]);
 	const modelItems = useSignal<CommandPaletteItem[]>([]);
 
@@ -397,7 +443,6 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 			}
 		},
 		onDismiss: () => {
-			projectFiles.cancelIndexing();
 			const start = fileMentionStart.value;
 			if (start !== null) {
 				batch(() => {
@@ -476,27 +521,62 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 		},
 	});
 
+	async function refreshModelItems(): Promise<number> {
+		const catalog = await getClient().listModelCatalog();
+		const items = catalog.groups.flatMap((group) =>
+			group.models.map((model) => ({
+				id: `${group.preset}::${model.id}::${model.contextTokens ?? ""}`,
+				title: model.label,
+				description: `${group.label}${model.contextTokens ? ` · ${Math.round(model.contextTokens / 1000)}k context` : ""}`,
+				keywords: [group.preset, model.id],
+			})),
+		);
+		if (items.length > 0) modelItems.value = items;
+		return items.length;
+	}
+
 	async function openModelPalette(): Promise<void> {
+		// With a warmed catalog the palette opens on the same frame and refreshes
+		// behind itself; the fetch is only on the critical path on a cold start.
+		if (modelItems.value.length > 0) {
+			modelPalette.openPalette();
+			void refreshModelItems().catch(() => {});
+			return;
+		}
 		try {
-			const catalog = await getClient().listModelCatalog();
-			const items = catalog.groups.flatMap((group) =>
-				group.models.map((model) => ({
-					id: `${group.preset}::${model.id}::${model.contextTokens ?? ""}`,
-					title: model.label,
-					description: `${group.label}${model.contextTokens ? ` · ${Math.round(model.contextTokens / 1000)}k context` : ""}`,
-					keywords: [group.preset, model.id],
-				})),
-			);
-			if (items.length === 0) {
+			const count = await refreshModelItems();
+			if (count === 0) {
 				showError("No subscriptions connected. Connect one in Settings.");
 				return;
 			}
-			modelItems.value = items;
 			modelPalette.openPalette();
 		} catch (error) {
 			showError(error instanceof Error ? error.message : String(error));
 		}
 	}
+
+	// Warm the model catalog at boot so ctrl+s is instant on first use.
+	useSignalEffect(() => {
+		void refreshModelItems().catch(() => {});
+	});
+
+	// Track whether a modal owns the screen (read by the stream-flush gate) and
+	// push the deferred transcript once the last one closes.
+	modalActive.value =
+		palette.open.value ||
+		modelPalette.open.value ||
+		filePalette.open.value ||
+		threadsPalette.open.value ||
+		diffViewer.value !== null;
+
+	useSignalEffect(() => {
+		if (modalActive.value) return;
+		if (sync.value.timer) {
+			clearTimeout(sync.value.timer);
+			sync.value.timer = null;
+		}
+		pushStream();
+	});
 
 	useTextInput({
 		value: input,
@@ -596,9 +676,7 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 		setCleanup(cancelKey, cleanup);
 	}
 
-	const messages = viewMessages(stream.value);
-	const blocks = bundleTranscript(messages);
-	const hasDiffs = messages.some((message) => message.toolCalls?.some((call) => call.diff !== undefined));
+	const { messages, blocks, hasDiffs } = transcriptView(stream.value);
 	const viewer = diffViewer.value;
 	const viewerDiff = viewer?.diffs[viewer.index];
 
@@ -704,7 +782,12 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 
 			<CommandPalette palette={palette} />
 			<CommandPalette palette={modelPalette} placeholder="Switch model..." width={72} />
-			<CommandPalette palette={filePalette} placeholder="Search files..." />
+			<CommandPalette
+				palette={filePalette}
+				placeholder="Search files..."
+				loading={projectFiles.status.value === "indexing"}
+				loadingLabel="Indexing files…"
+			/>
 			<CommandPalette palette={threadsPalette} placeholder="Search threads..." width={80} />
 		</Box>
 	);

@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import type { HttpServerResponse } from "effect/http";
-import { listProjectFiles } from "@vvtxn/relay/core/workspace.ts";
 import { attempt } from "@vvtxn/relay/core/effect.ts";
 import type { FileListResponse } from "@vvtxn/client/protocol.ts";
 import type { RequestServices } from "./services.ts";
+import { cachedProjectFiles } from "./file-cache.ts";
 import { json, type NotFoundError } from "./http.ts";
 import { openSessionHandle } from "./sessions.ts";
 
@@ -21,7 +21,7 @@ export function handleListFiles(
 			projectCwd,
 		});
 		const root = workspace?.hostPath ?? projectCwd;
-		const files = yield* attempt(() => listProjectFiles(root));
+		const files = yield* attempt(() => cachedProjectFiles(root));
 		return json({ cwd: projectCwd, files } satisfies FileListResponse);
 	});
 }

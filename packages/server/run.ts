@@ -33,6 +33,7 @@ import { createBoxBashTool, createBoxTool } from "./box-tools.ts";
 import { createBrowserTool } from "./browser-tool.ts";
 import { loadUploadImage, MAX_MODEL_IMAGES } from "./artifact-store.ts";
 import { createSandboxProvider, type RunWorkspace, type SandboxProvider } from "./sandbox.ts";
+import { invalidateProjectFiles, toolMutatesFiles } from "./file-cache.ts";
 import type { RunLlm } from "./llm.ts";
 
 type Subscriber = (event: ServerEvent) => void;
@@ -715,6 +716,12 @@ export class RunManager {
 					return;
 				}
 				case "tool_result": {
+					// A mutating call may have changed the file listing the picker caches.
+					const finished = Ref.getUnsafe(runRef);
+					const finishedAt = finished.draftIndex.get(event.id);
+					const finishedName =
+						finishedAt === undefined ? undefined : finished.draftToolCalls[finishedAt]?.name;
+					if (finishedName && toolMutatesFiles(finishedName)) invalidateProjectFiles();
 					updateRun((state) => {
 						const at = state.draftIndex.get(event.id);
 						if (at === undefined || at >= state.draftToolCalls.length) return state;
