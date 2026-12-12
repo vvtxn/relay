@@ -1,4 +1,4 @@
-# Relay v0.9.3
+# Relay v0.10.0
 
 A coding agent with a terminal UI, built with Node.js and TypeScript.
 
