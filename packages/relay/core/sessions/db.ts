@@ -83,11 +83,6 @@ export class DatabaseSessionStore implements SessionStore {
 		this.onPruned = options.onPruned;
 	}
 
-	/** The schema is created by the database layer's migrations. */
-	get ready(): Effect.Effect<void, StoreError> {
-		return Effect.void;
-	}
-
 	create(scope: SessionScope): SessionHandle {
 		const now = new Date().toISOString();
 		return createSessionHandle(
@@ -415,34 +410,28 @@ function pruneScope(
 	return Effect.gen(function* () {
 		if (maxSessions === 0) return 0;
 		const before = yield* sessionIdsInScope(sql, scope);
-		const removed = yield* sql.withTransaction(
-			Effect.gen(function* () {
-				const doomed = doomedSessions(sql, scope, maxSessions);
-				yield* sql`DELETE FROM session_entries WHERE session_id IN (${doomed})`;
-				const deleted = yield* sql`DELETE FROM sessions WHERE id IN (${doomed}) RETURNING id`;
-				return deleted.length;
-			}),
-		);
+		const removed = yield* sql.withTransaction(pruneSessions(sql, scope, maxSessions));
 		yield* notifyPruned(sql, store, scope, before);
 		return removed;
 	});
 }
 
 /**
- * Deletes every session outside the newest `maxSessions`, keeping `keepId` when
- * it is set (it still counts against the limit).
+ * Deletes every session outside the newest `maxSessions` and returns how many
+ * went. `keepId` always counts against the limit but is never deleted.
  */
-function pruneWithinTransaction(
+function pruneSessions(
 	sql: DatabaseClient,
 	scope: SessionScope,
 	maxSessions: number,
 	keepId?: string,
-): Effect.Effect<void, SqlError> {
+): Effect.Effect<number, SqlError> {
 	const offset = maxSessions - (keepId === undefined ? 0 : 1);
 	return Effect.gen(function* () {
 		const doomed = doomedSessions(sql, scope, offset, keepId);
 		yield* sql`DELETE FROM session_entries WHERE session_id IN (${doomed})`;
-		yield* sql`DELETE FROM sessions WHERE id IN (${doomed})`;
+		const deleted = yield* sql`DELETE FROM sessions WHERE id IN (${doomed}) RETURNING id`;
+		return deleted.length;
 	});
 }
 
@@ -494,7 +483,7 @@ function appendEntry(
 						${header.id}, ${entries.length + 1}, ${id}, ${full.type}, ${full.timestamp},
 						${JSON.stringify(full)}
 					)`;
-				if (pruning) yield* pruneWithinTransaction(sql, scope, maxSessions, header.id);
+				if (pruning) yield* pruneSessions(sql, scope, maxSessions, header.id);
 			}),
 		);
 		if (before) yield* notifyPruned(sql, store, scope, before);

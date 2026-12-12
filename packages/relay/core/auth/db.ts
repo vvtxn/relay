@@ -9,7 +9,7 @@ import type { AuthenticatedUser, AuthIdentity, UserDirectory, UserStore } from "
 type Row = Record<string, unknown>;
 
 /** True when the failure is a uniqueness/constraint rejection. */
-export function isConstraintViolation(error: unknown): boolean {
+function isConstraintViolation(error: unknown): boolean {
 	if (!isSqlError(error)) return false;
 	const tag = error.reason._tag;
 	return tag === "UniqueViolation" || tag === "ConstraintError";
@@ -51,19 +51,10 @@ export class DatabaseUserStore implements UserStore, UserDirectory {
 		this.client = options.client;
 	}
 
-	/** The schema is created by the database layer's migrations. */
-	get ready(): Effect.Effect<void, StoreError> {
-		return Effect.void;
-	}
-
 	resolve(identity: AuthIdentity): Effect.Effect<AuthenticatedUser, StoreError> {
 		return sqlEffect(this.client, (sql) =>
 			Effect.gen(function* () {
-				const existing = yield* sql`SELECT ai.user_id, ai.email, u.display_name, u.avatar_url
-					FROM auth_identities ai
-					LEFT JOIN users u ON u.id = ai.user_id
-					WHERE ai.provider = ${identity.provider} AND ai.provider_subject = ${identity.subject}`;
-				const row = existing[0];
+				const row = yield* findIdentity(sql, identity);
 				if (row) {
 					const userId = rowString(row, "user_id");
 					yield* refreshProfile(sql, userId, identity);
@@ -91,11 +82,7 @@ export class DatabaseUserStore implements UserStore, UserDirectory {
 						avatar_url: identity.avatarUrl,
 					});
 				}
-				const raced = yield* sql`SELECT ai.user_id, ai.email, u.display_name, u.avatar_url
-					FROM auth_identities ai
-					LEFT JOIN users u ON u.id = ai.user_id
-					WHERE ai.provider = ${identity.provider} AND ai.provider_subject = ${identity.subject}`;
-				const claimed = raced[0];
+				const claimed = yield* findIdentity(sql, identity);
 				if (!claimed) {
 					return yield* Effect.fail(new StoreError({ message: `The identity could not be resolved` }));
 				}
@@ -121,6 +108,16 @@ export class DatabaseUserStore implements UserStore, UserDirectory {
 			}),
 		);
 	}
+}
+
+/** The user row an identity already maps to, if any. */
+function findIdentity(sql: DatabaseClient, identity: AuthIdentity): Effect.Effect<Row | undefined, SqlError> {
+	return sql`SELECT ai.user_id, ai.email, u.display_name, u.avatar_url
+		FROM auth_identities ai
+		LEFT JOIN users u ON u.id = ai.user_id
+		WHERE ai.provider = ${identity.provider} AND ai.provider_subject = ${identity.subject}`.pipe(
+		Effect.map((rows) => rows[0]),
+	);
 }
 
 /** Inserts the user and its provider identity as one unit. */

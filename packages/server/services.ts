@@ -98,16 +98,16 @@ export const storesLayer = Layer.effectContext(
 		const config = yield* Config;
 
 		const userStore = new DatabaseUserStore({ client: db });
-		yield* userStore.ready;
+		// Only the backend selected by config creates anything before serving;
+		// the database stores' schema comes from the layer's migrations.
 		const userSettings = yield* createUserSettingsStore(config, db);
 		yield* userSettings.ready;
 		const sessionStore = new DatabaseSessionStore({
 			client: db,
 			maxSessionsPerWorkspace: config.maxSessionsPerWorkspace,
 		});
-		yield* sessionStore.ready;
-		// The stores have opened the file; tighten its permissions after SQLite
-		// creates it. The containing directory is also private.
+		// The connection has opened the file; tighten its permissions after
+		// SQLite creates it. The containing directory is also private.
 		if (config.database.path !== ":memory:") {
 			try {
 				chmodSync(config.database.path, 0o600);

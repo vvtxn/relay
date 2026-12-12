@@ -238,7 +238,8 @@ Skills are reusable Markdown instruction bundles, advertised to the model as a c
   when converting entries to provider messages and rendered as a system notice by clients.
 - Session ownership and workspace are explicit in `SessionScope`.
 - The user store (`UserStore`, `UserDirectory`) seeds one stable local identity and resolves it for every request;
-  `UserSettingsStore` keeps per-user LLM credentials. `ready` is an Effect on every store.
+  `UserSettingsStore` keeps per-user LLM credentials. Only `UserSettingsStore` still needs `ready` (the file backend
+  creates its directory); the database stores take their schema from `database.ts`.
 - `UserSettingsStore` (auth/settings*.ts) owns the default selection plus **per-preset credentials**: API keys or
   OAuth tokens, encrypted at rest (AES-256-GCM under a master key, owner-bound AAD), local files by default, database
   optional. `getCredential(userId, preset)` is the plaintext path; status reads expose only masked hints/expiry.

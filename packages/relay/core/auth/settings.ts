@@ -261,7 +261,16 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 					const credentials = parseCredentialMap(row?.llm_credentials);
 					if (credential) credentials[preset] = yield* encryptCredential(cipher, userId, credential);
 					else delete credentials[preset];
-					yield* writeCredentials(sql, userId, credentials, row);
+					// Rewrite only the credential map; the selection columns stay put.
+					yield* sql`INSERT INTO user_settings (user_id, llm_preset, llm_credentials, updated_at)
+						VALUES (
+							${userId}, ${parseSettingsRow(row).preset},
+							${Object.keys(credentials).length > 0 ? JSON.stringify(credentials) : null},
+							${new Date().toISOString()}
+						)
+						ON CONFLICT (user_id) DO UPDATE SET
+							llm_credentials = excluded.llm_credentials,
+							updated_at = excluded.updated_at`;
 				}),
 			),
 		);
@@ -365,14 +374,11 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 
 type SettingsRow = Record<string, unknown>;
 
-const SETTINGS_COLUMNS = `llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
-	llm_model, llm_context_tokens, llm_key_preset, llm_credentials`;
-
 /** The caller's settings row, if they have one. */
 function readRow(sql: DatabaseClient, userId: string): Effect.Effect<SettingsRow | undefined, SqlError> {
-	return sql`SELECT ${sql.literal(SETTINGS_COLUMNS)} FROM user_settings WHERE user_id = ${userId}`.pipe(
-		Effect.map((rows) => rows[0]),
-	);
+	return sql`SELECT llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
+			llm_model, llm_context_tokens, llm_key_preset, llm_credentials
+		FROM user_settings WHERE user_id = ${userId}`.pipe(Effect.map((rows) => rows[0]));
 }
 
 /** Decrypts one preset's credential, falling back to a legacy single key. */
@@ -419,25 +425,6 @@ function decryptCredential(
 	return storeEffect(async () =>
 		parseCredentialPayload(await cipher.decrypt(record.secret, userSettingsAad(userId)), record.kind),
 	);
-}
-
-/** Rewrites the encrypted credential map, leaving the selection columns alone. */
-function writeCredentials(
-	sql: DatabaseClient,
-	userId: string,
-	credentials: Record<string, StoredCredentialRecord>,
-	row: SettingsRow | undefined,
-): Effect.Effect<void, SqlError> {
-	const current = parseSettingsRow(row);
-	return sql`INSERT INTO user_settings (user_id, llm_preset, llm_credentials, updated_at)
-		VALUES (
-			${userId}, ${current.preset},
-			${Object.keys(credentials).length > 0 ? JSON.stringify(credentials) : null},
-			${new Date().toISOString()}
-		)
-		ON CONFLICT(user_id) DO UPDATE SET
-			llm_credentials = excluded.llm_credentials,
-			updated_at = excluded.updated_at`.pipe(Effect.asVoid);
 }
 
 function asString(value: unknown): string | null {
