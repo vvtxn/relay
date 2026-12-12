@@ -47,7 +47,8 @@ web/
         ├── MessageView.tsx     # Turn with an `info` (user) or `brand` (agent) left border, tool panel below
         ├── Markdown.tsx        # markdown-it token stream → Solid vnodes (no innerHTML)
         ├── CodeBlock.tsx       # Fenced code block highlighted by the shared Shiki instance
-        ├── ToolCalls.tsx       # Per-call rows: tool accents, grep matches, output previews
+        ├── ToolBundle.tsx      # One collapsed row per run of tool calls; expanding lists every call
+        ├── ToolCallRow.tsx     # Per-call row inside a bundle: tool accents, grep matches, output, diff
         ├── DiffBlock.tsx       # Unified diffs from prettyDiff() (same model + tokens as the TUI)
         ├── DiffModal.tsx       # Review modal (native dialog, showModal) for one edit/write diff, scrollable
         ├── Composer.tsx        # Textarea + @-mention picker + model selector + send/stop
@@ -193,19 +194,26 @@ WASM engine) and could not be shared with the terminal client. Diffs are not hig
 
 ### Messages and tool calls
 
-Turn rendering is a web-native take on the terminal client: user turns carry an `info` left border, agent turns
-`brand`, turns are separated by the chat gap, and tool activity is the only element on a background (`surface`) panel.
-Turns that run tools drop the `brand` stripe and its padding, so only their per-tool accents show.
-Each tool call is a single collapsed row — per-tool colored display name (from the shared theme's `toolRead`, `toolWrite`,
-… tokens), argument, and a short result stat (`3 matches in 2 files`, `+4 −3`, `40 lines`, `error`, or a pulsing
-`running…`). Clicking a row expands the full result: edit/write diffs render through `DiffBlock.tsx` (the shared
+Turn rendering follows the terminal client: `ChatView` folds the message list through the shared
+`bundleTranscript()` (`@vvtxn/relay/core/transcript.ts`), so prose turns become rows and tool calls from consecutive
+tool-only agent turns merge into one `tools` block. That is the same fold the TUI uses, so both clients always agree on
+where a run starts and ends (`bundleSummary()` renders `2 reads · 1 write` in first-seen tool order).
+
+Prose rows keep the web-native styling: user turns carry an `info` left border, agent turns `brand`, turns are separated
+by the chat gap. Tool activity is the only element on a background (`surface`) panel. `ToolBundle.tsx` renders each run
+as one collapsed row — chevron, `bundleSummary()`, plus `running…`, `N media`, and `N errors` hints. Expanding it lists
+every call through `ToolCallRow.tsx`, with call rows already open (like the terminal): per-tool colored display name
+(from the shared theme's `toolRead`, `toolWrite`, … tokens), argument, and a short result stat (`3 matches in 2 files`,
+`+4 −3`, `40 lines`, `error`, or a pulsing `running…`). Edit/write diffs render through `DiffBlock.tsx` (the shared
 `prettyDiff` rows the TUI uses: hunk headers, line-number gutter, per-file sections, add/remove coloring; the `+`/`-`
 prefixes are never printed), grep output is split into colored file/line/text, and other results show as preformatted
-text. Collapsed by default is deliberate — long outputs
-stay one line unless the reader asks for them. Edit and write calls that produced a diff also get a **View diff**
-button beside the row. It opens `DiffModal.tsx`, a native modal `<dialog>` with the full diff in a scrollable body;
-Escape, the Close button, or a backdrop click dismisses it. Its state lives in `state/diff-preview.ts`, outside the
-message list, so streamed deltas cannot close it.
+text. Collapsing a bundle is deliberate — long outputs stay out of the transcript until the reader asks. Edit and write
+rows also keep a **View diff** button. It opens `DiffModal.tsx`, a native modal `<dialog>` with the full diff in a
+scrollable body; Escape, the Close button, or a backdrop click dismisses it. Its state lives in
+`state/diff-preview.ts`, outside the message list, so streamed deltas cannot close it.
+
+Media produced by a run (screenshots, recordings) is hoisted to the bundle itself and stays visible whether or not the
+bundle is expanded — it is proof of work, not a detail. The gallery dedupes artifacts by id across the run's calls.
 
 ### File mentions
 
@@ -265,8 +273,8 @@ browser origin).
 - `markdown-it` — markdown lexer (rendered safely to vnodes)
 - `vite-plugin-solid` — Solid compiler plugin; Vite itself comes from `vite-plus`
 - `@vvtxn/client` — protocol, RelayClient, shared session-state reducer
-- `@vvtxn/relay` — `display.ts`/`diff-view.ts` helpers (including `parseDiff`/`prettyDiff`) and `theme.ts` tokens
-  (browser-pure)
+- `@vvtxn/relay` — `display.ts`/`diff-view.ts`/`transcript.ts` helpers (including `parseDiff`/`prettyDiff` and
+  `bundleTranscript`) and `theme.ts` tokens (browser-pure)
 
 ## Task Completion Checklist
 

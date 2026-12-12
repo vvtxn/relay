@@ -886,9 +886,8 @@ body {
 	color: var(--relay-code-inline, #b8b8b8);
 }
 
-/* Turns are separated by the chat gap and distinguished by a left border
- * accent per role (no glyphs, no panels); only tool activity (`.tool-panel`)
- * sits on a background. */
+/* Turns are distinguished by a left border accent per role (no glyphs, no
+ * panels); only tool activity (`.tool-bundle`) sits on a background. */
 .message {
 	width: 100%;
 	min-width: 0;
@@ -902,13 +901,6 @@ body {
 
 .message.agent {
 	border-left-color: var(--relay-brand, #c0c0c0);
-}
-
-/* Turns that run tools show their per-tool accents instead, so the agent stripe and
- * its padding would only indent them. */
-.message.agent[data-tools] {
-	border-left: none;
-	padding-left: 0;
 }
 
 .message-body {
@@ -939,7 +931,7 @@ body {
 	margin-top: 0.5rem;
 }
 
-.tool-panel .attachments {
+.tool-bundle .attachments {
 	margin-top: 0.15rem;
 }
 
@@ -974,13 +966,83 @@ body {
 /* Tool calls                                                          */
 /* ------------------------------------------------------------------ */
 
-.tool-panel {
+/* One collapsible bundle per run of tool activity: `▸ 2 reads · 1 write`.
+ * Calls stay hidden until expanded; media stays visible either way. */
+.tool-bundle {
 	display: flex;
 	flex-direction: column;
-	gap: 0.55rem;
+	gap: 0.35rem;
 	background: var(--relay-surface, #101010);
 	border-radius: 6px;
 	padding: 0.6rem 0.75rem;
+}
+
+/* The header is a button (the bundle expands on click) but reads as a line of text. */
+.tool-bundle-head {
+	display: flex;
+	align-items: baseline;
+	gap: 0.45rem;
+	width: 100%;
+	min-width: 0;
+	margin: 0;
+	padding: 0.15rem 0.35rem;
+	background: none;
+	border: none;
+	border-radius: 4px;
+	color: inherit;
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 0.86rem;
+	text-align: left;
+}
+
+.tool-bundle-head:hover {
+	background: var(--relay-surface-elevated, #181818);
+}
+
+.tool-bundle-summary {
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	color: var(--relay-text-muted, #c0c0c0);
+}
+
+.tool-bundle[data-error] .tool-bundle-summary {
+	color: var(--relay-error, #b0a0a0);
+}
+
+.tool-bundle-meta {
+	flex-shrink: 0;
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.78rem;
+	white-space: nowrap;
+}
+
+.tool-bundle-errors {
+	flex-shrink: 0;
+	color: var(--relay-error, #b0a0a0);
+	font-size: 0.78rem;
+	white-space: nowrap;
+}
+
+.tool-bundle-chevron {
+	flex-shrink: 0;
+	align-self: center;
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.9rem;
+	line-height: 1;
+	transition: transform 0.15s ease;
+}
+
+.tool-bundle[data-expanded] .tool-bundle-chevron {
+	transform: rotate(90deg);
+}
+
+.tool-bundle-details {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+	min-width: 0;
+	padding: 0.2rem 0.35rem 0.1rem;
 }
 
 .tool-call {

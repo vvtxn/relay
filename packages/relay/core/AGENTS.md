@@ -10,6 +10,7 @@ core/
 ├── agent.ts              # Agent loop (Stream of AgentEvents)
 ├── runner.ts             # runAgentLoop(): callback adapter over the event stream
 ├── display.ts            # Display utilities: UIMessage, UIToolCall, parseDiff/diffStats, tool-call summaries
+├── transcript.ts         # bundleTranscript(): one collapsed tool bundle per run, shared by TUI and web
 ├── diff-view.ts          # prettyDiff(): shared diff rows + theme-token color contract for TUI and web
 ├── theme.ts              # Graphite/Silver design tokens (incl. per-tool accents) shared by terminal + web clients
 ├── fonts.ts              # Shared font identity: web faces, CSS stack, terminal install files
@@ -135,6 +136,11 @@ Shared across all clients (TUI, web). Deliberately dependency-free so browser bu
   `Theme` token name (text and, for added/removed lines, a faint `diffAddBackground`/`diffDelBackground` tint) plus the
   gutter formatter, so the TUI (ANSI) and web (`--relay-*` CSS variables) render identical structure and semantics.
   Diff text uses the dedicated `diffAdd`/`diffDel` tokens, which are stronger than the semantic success/error tones.
+- `bundleTranscript()` (in `transcript.ts`) — Folds `UIMessage[]` into `TranscriptBlock[]`: prose stays a `message` row
+  and tool calls from consecutive tool-only agent turns merge into one `tools` block, so `read` → `read` → `write`
+  renders as a single collapsible row. `bundleSummary()` renders its header (`2 reads · 1 write`). The run's call array
+  keeps identity across streamed commits (WeakMap keyed by the first source array), which is what lets memoized rows
+  skip unchanged bodies.
 
 ### Tool System
 

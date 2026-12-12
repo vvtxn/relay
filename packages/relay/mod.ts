@@ -87,6 +87,9 @@ export type { DiffFile, DiffHunk, DiffLine, UIMessage, UIToolCall } from "./core
 export { diffRowBackground, diffRowToken, formatDiffGutter, prettyDiff } from "./core/diff-view.ts";
 export type { DiffLineKind, DiffView, DiffViewOptions, DiffViewRow } from "./core/diff-view.ts";
 
+export { bundleSummary, bundleTranscript, pluralize } from "./core/transcript.ts";
+export type { TranscriptBlock } from "./core/transcript.ts";
+
 // Theme (shared design tokens for terminal and web clients)
 export { theme, themeToCssVariables } from "./core/theme.ts";
 export type { Theme } from "./core/theme.ts";

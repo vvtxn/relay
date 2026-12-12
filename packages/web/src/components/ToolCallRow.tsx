@@ -7,35 +7,25 @@ import {
 	type UIToolCall,
 } from "@vvtxn/relay/core/display.ts";
 import { openDiffPreview } from "#/state/diff-preview.ts";
-import { Attachments } from "./Attachments.tsx";
 import { DiffBlock } from "./DiffBlock.tsx";
 
 /**
- * Tool activity for one agent turn: a row per call on the shared `surface`
- * panel (the only chat element with a background). Rows stay collapsed to a
- * single line — glyph + name + argument + a one-word/short result stat — and
- * expand on click for the full output or diff. Clicking is deliberate, so
- * expanded content renders in full instead of being truncated again.
+ * One call inside an expanded tool bundle: glyph + name + argument + a short
+ * result stat on a single row, expanding on click for the full output or diff.
+ * Media the call produced is rendered by the bundle itself, so proof-of-work
+ * artifacts stay visible while the bundle is collapsed.
  */
 
 /** `path:line:content`, as emitted by rg/grep with line numbers. */
 const GREP_MATCH = /^(.*?):(\d+):(.*)$/;
 
-export function ToolCalls(props: { toolCalls: UIToolCall[]; sessionId: string }) {
-	return (
-		<div class="tool-panel">
-			<For each={props.toolCalls}>{(tool) => <ToolCall tool={tool} sessionId={props.sessionId} />}</For>
-		</div>
-	);
-}
-
-function ToolCall(props: { tool: UIToolCall; sessionId: string }) {
+export function ToolCallRow(props: { tool: UIToolCall; initialExpanded?: boolean }) {
 	const tool = () => props.tool;
 	const pending = () => isPendingToolCall(tool());
-	const artifacts = () => tool().artifacts ?? [];
-	const hasDetails = () =>
-		tool().diff !== undefined || artifacts().length > 0 || (!pending() && tool().output.length > 0);
-	const [expanded, setExpanded] = createSignal(false);
+	const hasDetails = () => tool().diff !== undefined || (!pending() && tool().output.length > 0);
+	// Inside an expanded bundle every call starts open (like the terminal), so
+	// one click on the bundle reveals the whole run; each row still collapses.
+	const [expanded, setExpanded] = createSignal(props.initialExpanded ?? false);
 
 	// A diff replaces the textual result message; show whichever exists.
 	const textOutput = () => (tool().diff === undefined && !pending() && tool().output.length > 0 ? tool().output : "");
@@ -87,11 +77,7 @@ function ToolCall(props: { tool: UIToolCall; sessionId: string }) {
 					)}
 				</Show>
 			</div>
-			{/* Proof-of-work media stays visible without expanding the row. */}
-			<Show when={artifacts().length > 0}>
-				<Attachments sessionId={props.sessionId} attachments={artifacts()} />
-			</Show>
-			<Show when={expanded()}>
+			<Show when={expanded() && hasDetails()}>
 				<div class="tool-call-details">
 					<Show when={tool().diff}>{(diff) => <DiffBlock diff={diff()} />}</Show>
 					<Show when={textOutput()}>{(output) => <ToolOutput tool={tool()} output={output()} />}</Show>
