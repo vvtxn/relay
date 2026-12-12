@@ -25,7 +25,6 @@ agent/
 ├── graphics.ts           # Terminal image capability (env hints + kitty probe), applied before app.tsx loads
 ├── images.ts             # Attachment image cache (fetch once per session+artifact, revision signal)
 ├── diffs.ts              # Session diff collection (pure); row building is shared in relay display
-├── tool-bundle.ts        # Folds tool calls from consecutive agent turns into collapsible transcript bundles (pure)
 ├── tool-display.ts       # Shared tool-call colors and label column width
 ├── components/
 │   ├── boot-screen.tsx   # BootScreen (loading) and BootError shown while the server is resolved
@@ -216,12 +215,14 @@ saved, so the TUI cannot start without one.
   browser. Clicking any attachment opens the original upload/artifact in the browser — the fallback when the terminal
   cannot render it, and the only way to watch a video. Wrapped in `memo()` (pure function of props) so idle frames and
   streamed deltas skip re-rendering unchanged messages.
-- `ToolBundleView` (components/chat.tsx) — `bundleTranscript()` (`tool-bundle.ts`) turns every agent turn's tool calls
-  into a tool block after its prose and merges adjacent blocks, so `read` → `read` → `write` renders as one collapsed
-  `2 reads · 1 write` row. Expanding lists every call chronologically with its target, per-call stat, capped output,
-  edit/write diff preview, and any tool artifacts (screenshots/recordings) as images. User turns and system notices
-  (model switches) end a run (their calls start a new bundle); empty agent turns are skipped without splitting it. The
-  bundle's call array is cached per run, so memoized expanded bodies skip streamed commits.
+- `ToolBundleView` (components/chat.tsx) — `bundleTranscript()` (`@vvtxn/relay/core/transcript.ts`, shared with the web
+  client) turns every agent turn's tool calls into a tool block after its prose and merges adjacent blocks, so `read` →
+  `read` → `write` renders as one collapsed `2 reads · 1 write` row. Media the run produced (screenshots/recordings) is
+  drawn as images below the header whether or not the bundle is expanded — it is proof of work, not a detail — and the
+  gallery dedupes artifacts by id across the run's calls. Expanding lists every call chronologically with its target,
+  per-call stat, capped output, and edit/write diff preview. User turns and system notices (model switches) end a run
+  (their calls start a new bundle); empty agent turns are skipped without splitting it. The bundle's call array is
+  cached per run, so memoized expanded bodies skip streamed commits.
 
 ### Fonts (`fonts.ts`)
 

@@ -28,7 +28,7 @@ import { MessageView, ToolBundleView } from "./components/chat.tsx";
 import { DiffViewer } from "./components/diff.tsx";
 import { prettyDiff, type DiffView } from "@vvtxn/relay/core/diff-view.ts";
 import { collectSessionDiffs, type SessionDiff } from "./diffs.ts";
-import { bundleTranscript, type TranscriptBlock } from "./tool-bundle.ts";
+import { bundleTranscript, type TranscriptBlock } from "@vvtxn/relay/core/transcript.ts";
 
 // ---------------------------------------------------------------------------
 // Commands

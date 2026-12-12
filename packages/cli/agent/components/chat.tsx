@@ -13,6 +13,7 @@ import {
 	type UIMessage,
 	type UIToolCall,
 } from "@vvtxn/relay/core/display.ts";
+import { bundleSummary } from "@vvtxn/relay/core/transcript.ts";
 import { DiffPreview } from "./diff.tsx";
 import { serverUrl } from "../client.ts";
 import { activeGraphicsProtocol } from "../graphics.ts";
@@ -55,24 +56,6 @@ function toolOutputLines(output: string): { lines: string[]; hidden: number } {
 		return `${line.slice(0, OUTPUT_MAX_LINE_LENGTH)}…`;
 	});
 	return { lines, hidden: Math.max(0, all.length - OUTPUT_MAX_LINES) };
-}
-
-/** `2 reads`, `1 write`, `2 runs` — display labels are lowercase verbs/nouns. */
-function pluralize(label: string, count: number): string {
-	if (count === 1) return label;
-	return /(?:s|x|z|ch|sh)$/i.test(label) ? `${label}es` : `${label}s`;
-}
-
-/** Compact bundle header: `2 reads · 1 write`, in first-seen tool order. */
-function bundleSummary(calls: UIToolCall[]): string {
-	const order: string[] = [];
-	const counts = new Map<string, number>();
-	for (const call of calls) {
-		const label = getToolDisplayName(call.name);
-		if (!counts.has(label)) order.push(label);
-		counts.set(label, (counts.get(label) ?? 0) + 1);
-	}
-	return order.map((label) => `${counts.get(label)} ${pluralize(label, counts.get(label) ?? 0)}`).join(" · ");
 }
 
 /**
@@ -140,12 +123,14 @@ function attachmentCaption(attachment: AttachmentRef, rendered: boolean): string
 
 /**
  * One call inside an expanded bundle: tool label, target, per-call stat, then
- * the capped output and (for edit/write) its compact diff preview.
+ * the capped output and (for edit/write) its compact diff preview. Media the
+ * call produced is drawn by the bundle itself, so it stays visible while the
+ * bundle is collapsed.
  */
-function ToolCallDetail({ call, sessionId }: { call: UIToolCall; sessionId: string }) {
+function ToolCallDetail({ call }: { call: UIToolCall }) {
 	const stat = toolCallStat(call);
 	const indent = TOOL_NAME_WIDTH + 1;
-	const artifacts = call.artifacts ?? [];
+	const media = call.artifacts?.length ?? 0;
 	return (
 		<Box flexDirection="column">
 			<Box flexDirection="row" gap={1}>
@@ -160,7 +145,7 @@ function ToolCallDetail({ call, sessionId }: { call: UIToolCall; sessionId: stri
 					{call.input}
 				</Text>
 				{stat !== "" && <Text color={theme.textFaint}>{stat}</Text>}
-				{artifacts.length > 0 && <Text color={theme.textFaint}>{artifacts.length} media</Text>}
+				{media > 0 && <Text color={theme.textFaint}>{media} media</Text>}
 			</Box>
 			{call.diff !== undefined ? (
 				<Box paddingTop={1} paddingLeft={indent}>
@@ -168,13 +153,6 @@ function ToolCallDetail({ call, sessionId }: { call: UIToolCall; sessionId: stri
 				</Box>
 			) : (
 				!isPendingToolCall(call) && <ToolOutput call={call} indent={indent} />
-			)}
-			{artifacts.length > 0 && (
-				<Box paddingTop={1} paddingLeft={indent} flexDirection="column" gap={1}>
-					{artifacts.map((artifact) => (
-						<AttachmentImage key={artifact.id} sessionId={sessionId} attachment={artifact} />
-					))}
-				</Box>
 			)}
 		</Box>
 	);
@@ -185,33 +163,40 @@ function ToolCallDetail({ call, sessionId }: { call: UIToolCall; sessionId: stri
  * array identity while the run is unchanged, so idle/streamed commits skip
  * rebuilding hundreds of output lines.
  */
-const ExpandedToolBundle = memo(function ExpandedToolBundle({
-	calls,
-	sessionId,
-}: {
-	calls: UIToolCall[];
-	sessionId: string;
-}) {
+const ExpandedToolBundle = memo(function ExpandedToolBundle({ calls }: { calls: UIToolCall[] }) {
 	return (
 		<Box flexDirection="column" gap={1} paddingLeft={2} paddingTop={1}>
 			{calls.map((call, index) => (
-				<ToolCallDetail key={index} call={call} sessionId={sessionId} />
+				<ToolCallDetail key={index} call={call} />
 			))}
 		</Box>
 	);
 });
 
+/** Every artifact across a run's calls, chronologically, deduped by id. */
+function bundleArtifacts(calls: UIToolCall[]): AttachmentRef[] {
+	const unique = new Map<string, AttachmentRef>();
+	for (const call of calls) {
+		for (const artifact of call.artifacts ?? []) {
+			if (!unique.has(artifact.id)) unique.set(artifact.id, artifact);
+		}
+	}
+	return [...unique.values()];
+}
+
 /**
  * One collapsed row for a run of tool activity (`2 reads · 1 write`). This is
  * the transcript's only tool surface: expanding lists every call in
- * chronological order with its output/diff. Expansion is component-local;
+ * chronological order with its output/diff. Media the run produced (screenshots,
+ * recordings) is drawn below the header whether or not the bundle is expanded —
+ * it is proof of work, not a detail. Expansion is component-local;
  * `bundleTranscript` reuses the call array so this row stays cheap.
  */
 export function ToolBundleView({ calls, sessionId }: { calls: UIToolCall[]; sessionId: string }) {
 	const expanded = useSignal(false);
 	const errors = calls.filter((call) => call.isError === true).length;
 	const running = calls.some(isPendingToolCall);
-	const media = calls.reduce((count, call) => count + (call.artifacts?.length ?? 0), 0);
+	const artifacts = bundleArtifacts(calls);
 
 	return (
 		<Box flexDirection="column">
@@ -221,14 +206,21 @@ export function ToolBundleView({ calls, sessionId }: { calls: UIToolCall[]; sess
 					{bundleSummary(calls)}
 				</Text>
 				{running && <Text color={theme.textFaint}>· running…</Text>}
-				{media > 0 && <Text color={theme.textFaint}>· {media} media</Text>}
+				{artifacts.length > 0 && <Text color={theme.textFaint}>· {artifacts.length} media</Text>}
 				{errors > 0 && (
 					<Text color={theme.error}>
 						· {errors} error{errors === 1 ? "" : "s"}
 					</Text>
 				)}
 			</Box>
-			{expanded.value && <ExpandedToolBundle calls={calls} sessionId={sessionId} />}
+			{artifacts.length > 0 && (
+				<Box flexDirection="column" gap={1} paddingLeft={2} paddingTop={1}>
+					{artifacts.map((artifact) => (
+						<AttachmentImage key={artifact.id} sessionId={sessionId} attachment={artifact} />
+					))}
+				</Box>
+			)}
+			{expanded.value && <ExpandedToolBundle calls={calls} />}
 		</Box>
 	);
 }
