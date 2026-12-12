@@ -26,15 +26,7 @@ export function CommandPalette(props: CommandPaletteProps) {
 
 	return (
 		<Box position="absolute" top={0} left={0} right={0} bottom={0} justifyContent="center" alignItems="center">
-			<Box
-				width={width}
-				flexDirection="column"
-				padding={1}
-				gap={1}
-				bgColor={theme.surface}
-				borderColor={theme.border}
-				borderRadius
-			>
+			<Box width={width} flexDirection="column" padding={1} gap={1} bgColor={theme.surface}>
 				<TextInput
 					value={palette.query.value}
 					cursorPosition={palette.cursor.value}
