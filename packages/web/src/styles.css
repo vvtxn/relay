@@ -886,21 +886,24 @@ body {
 	color: var(--relay-code-inline, #b8b8b8);
 }
 
-/* Turns are distinguished by a left border accent per role (no glyphs, no
- * panels); only tool activity (`.tool-bundle`) sits on a background. */
+/* Prose rows share width and separation; roles are told apart by surface and
+ * accent: user turns sit on a soft band (the terminal's surface block), agent
+ * turns are plain prose marked by the brand stripe. Tool activity is the only
+ * other element with a background (`surface`). */
 .message {
 	width: 100%;
 	min-width: 0;
-	border-left: 2px solid var(--relay-border, #303030);
-	padding-left: 0.7rem;
 }
 
 .message.user {
-	border-left-color: var(--relay-info, #a8a8b0);
+	background: var(--relay-surface-elevated, #181818);
+	border-radius: 8px;
+	padding: 0.7rem 0.9rem;
 }
 
 .message.agent {
-	border-left-color: var(--relay-brand, #c0c0c0);
+	border-left: 2px solid var(--relay-brand, #c0c0c0);
+	padding-left: 0.7rem;
 }
 
 .message-body {

@@ -199,8 +199,9 @@ Turn rendering follows the terminal client: `ChatView` folds the message list th
 tool-only agent turns merge into one `tools` block. That is the same fold the TUI uses, so both clients always agree on
 where a run starts and ends (`bundleSummary()` renders `2 reads · 1 write` in first-seen tool order).
 
-Prose rows keep the web-native styling: user turns carry an `info` left border, agent turns `brand`, turns are separated
-by the chat gap. Tool activity is the only element on a background (`surface`) panel. `ToolBundle.tsx` renders each run
+Prose rows keep the web-native styling: user turns sit on a `surfaceElevated` band (the terminal's surface block),
+agent turns are plain prose marked by a `brand` left stripe, and turns are separated by the chat gap. Tool activity is
+the only other element on a background (`surface`) panel. `ToolBundle.tsx` renders each run
 as one collapsed row — chevron, `bundleSummary()`, plus `running…`, `N media`, and `N errors` hints. Expanding it lists
 every call through `ToolCallRow.tsx`, with call rows already open (like the terminal): per-tool colored display name
 (from the shared theme's `toolRead`, `toolWrite`, … tokens), argument, and a short result stat (`3 matches in 2 files`,
