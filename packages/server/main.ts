@@ -44,9 +44,8 @@ function bindFailure(config: ServerConfig, error: Error): string {
 function writeServerState(config: ServerConfig): void {
 	const path = process.env.RELAY_STATE_FILE;
 	if (!path) return;
-	const host = config.hostname === "0.0.0.0" || config.hostname === "::" ? "127.0.0.1" : config.hostname;
 	const state = {
-		url: `http://${host}:${config.port}`,
+		url: `http://${config.hostname}:${config.port}`,
 		port: config.port,
 		pid: process.pid,
 		startedAt: new Date().toISOString(),
@@ -112,24 +111,10 @@ export async function startServer(): Promise<void> {
 		);
 	}
 
-	console.log(`Flavor: ${config.flavor}`);
 	console.log(`Build: ${config.build === "dev" ? "dev (source)" : "prod (installed)"}`);
 	console.log(`Environment: ${relayEnv()}`);
-	if (config.build === "prod" && config.flavor === "local") {
-		console.log("Cloud sync: off. Run `relay setup --cloud` to enable GitHub sign-in and prod session sync.");
-	}
 	console.log(`Workspace: ${config.defaultCwd}`);
-	console.log(
-		`Workspace roots: ${config.workspaceRoots.length > 0 ? config.workspaceRoots.join(", ") : "(any directory)"}`,
-	);
-	console.log(`Database: ${config.database.kind === "local" ? `local (${config.database.path})` : "turso"}`);
-	const signup = config.authMethods.includes("local") && config.localSignup ? " (local sign-up open)" : "";
-	console.log(`Auth: ${config.authMethods.join(" + ")}${signup}`);
-	if (config.authMethods.includes("github")) {
-		console.log(
-			`OAuth callback: ${config.publicUrl}/api/auth/callback (must match a GitHub App callback URL exactly)`,
-		);
-	}
+	console.log(`Database: local (${config.database.path})`);
 	if (config.staticDir) console.log(`Serving web app from ${config.staticDir}`);
 
 	// Stop running VMs, then close the database so SQLite checkpoints its WAL.

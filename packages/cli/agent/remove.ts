@@ -84,11 +84,7 @@ export async function runRemoveCommand(args: string[]): Promise<void> {
 		return;
 	}
 
-	let stopped = 0;
-	for (const flavor of ["local", "cloud"] as const) {
-		if (await stopServerIfRunning(flavor)) stopped += 1;
-	}
-	if (stopped > 0) console.log(`Stopped ${stopped} background server${stopped === 1 ? "" : "s"}.`);
+	if (await stopServerIfRunning()) console.log("Stopped the background server.");
 
 	if (!flags.keepFonts) {
 		const home = homeDir();

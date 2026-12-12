@@ -5,13 +5,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query";
 import type {
 	ConnectionStatus,
 	LlmPreset,
-	MeResponse,
 	SettingsResponse,
 	UpdateSettingsRequest,
 	UsageDay,
 } from "@vvtxn/client/protocol.ts";
 import { themes, type ThemeName } from "@vvtxn/relay/core/theme.ts";
-import { meQuery, modelCatalogQuery, settingsQuery, usageQuery } from "#/api/queries.ts";
+import { modelCatalogQuery, settingsQuery, usageQuery } from "#/api/queries.ts";
 import {
 	cancelOAuth,
 	completeOAuth,
@@ -21,16 +20,13 @@ import {
 	updateSettings,
 } from "#/api/mutations.ts";
 import { readStoredSessionId } from "#/api/storage.ts";
-import { RelayError } from "@vvtxn/client/services.ts";
 import { queryKeys } from "#/api/query-client.ts";
-import { signOut } from "#/auth/auth.ts";
-import { BootScreen } from "#/components/BootScreen.tsx";
 import { setTheme, theme } from "#/state/theme.ts";
 import { formatExactTime, formatRelativeTime } from "#/state/format.ts";
 import { VERSION } from "#/version.ts";
 
 type ProviderDraft = "openai" | "anthropic";
-type SettingsSectionId = "account" | "appearance" | "connections" | "model" | "usage" | "advanced";
+type SettingsSectionId = "appearance" | "connections" | "model" | "usage" | "advanced";
 
 const CUSTOM_PRESET = "custom";
 const DEFAULT_PRESET = "default";
@@ -84,13 +80,6 @@ const iconProps = {
 const BackIcon: Component = () => (
 	<svg {...iconProps} class="settings-icon">
 		<path d="M9.5 3.5 5 8l4.5 4.5" />
-	</svg>
-);
-
-const AccountIcon: Component = () => (
-	<svg {...iconProps} class="settings-icon">
-		<circle cx="8" cy="5.2" r="2.4" />
-		<path d="M3.2 13.2c.6-2.2 2.5-3.6 4.8-3.6s4.2 1.4 4.8 3.6" />
 	</svg>
 );
 
@@ -166,63 +155,6 @@ function SectionHeader(props: {
 				<p class="settings-section-desc">{props.description}</p>
 			</span>
 		</header>
-	);
-}
-
-/* ------------------------------------------------------------------ */
-/* Account                                                             */
-/* ------------------------------------------------------------------ */
-
-function AccountSection(props: { user: MeResponse }) {
-	const initials = () => {
-		const name = props.user.name?.trim() || props.user.id;
-		return name.slice(0, 1).toUpperCase();
-	};
-	const providerLine = () => {
-		if (props.user.provider === "local") return "Local mode — no external identity";
-		if (props.user.provider) return `Signed in via ${props.user.provider}`;
-		return "Signed in";
-	};
-
-	return (
-		<section class="settings-section">
-			<SectionHeader
-				icon={AccountIcon}
-				title="Account"
-				description="Your identity on this Relay server and how this browser is signed in."
-			/>
-			<div class="settings-card settings-profile">
-				<Show
-					when={props.user.avatarUrl}
-					fallback={
-						<span class="avatar avatar-lg avatar-fallback" aria-hidden="true">
-							{initials()}
-						</span>
-					}
-				>
-					{(url) => <img class="avatar avatar-lg" src={url()} alt="" />}
-				</Show>
-				<div class="settings-profile-copy">
-					<span class="settings-profile-name">{props.user.name ?? props.user.id}</span>
-					<span class="settings-profile-meta">{providerLine()}</span>
-				</div>
-				<Show when={props.user.provider !== "local"}>
-					<button type="button" class="btn ghost" onClick={() => void signOut()}>
-						Sign out
-					</button>
-				</Show>
-			</div>
-			<dl class="settings-facts">
-				<div class="settings-fact">
-					<dt>User id</dt>
-					<dd>{props.user.id}</dd>
-				</div>
-				<div class="settings-fact">
-					<dt>Sign-in</dt>
-					<dd>{props.user.provider ?? "External provider"}</dd>
-				</div>
-			</dl>
-		</section>
 	);
 }
 
@@ -1353,13 +1285,11 @@ function AdvancedSection() {
 /* ------------------------------------------------------------------ */
 
 function SettingsPanel(props: { onBack: () => void }) {
-	const navigate = useNavigate();
-	const me = useQuery(() => meQuery);
 	const settings = useQuery(() => settingsQuery);
-	// Land on the section that has work in it: a fresh account opens settings to
-	// connect a subscription, everyone else starts on account preferences.
+	// Land on the section that has work in it: a fresh install opens settings to
+	// connect a subscription, everyone else starts on appearance.
 	const [section, setSection] = createSignal<SettingsSectionId>(
-		(settings.data?.connections.length ?? 0) > 0 ? "account" : "connections",
+		(settings.data?.connections.length ?? 0) > 0 ? "appearance" : "connections",
 	);
 	let body: HTMLDivElement | undefined;
 
@@ -1371,7 +1301,7 @@ function SettingsPanel(props: { onBack: () => void }) {
 	const onNavKeyDown = (event: KeyboardEvent) => {
 		if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 		event.preventDefault();
-		const items: SettingsSectionId[] = ["account", "appearance", "connections", "model", "usage", "advanced"];
+		const items: SettingsSectionId[] = ["appearance", "connections", "model", "usage", "advanced"];
 		const index = items.indexOf(section());
 		const delta = event.key === "ArrowDown" ? 1 : -1;
 		const next = items[(index + delta + items.length) % items.length] ?? items[0];
@@ -1382,15 +1312,7 @@ function SettingsPanel(props: { onBack: () => void }) {
 
 	const connected = () => (settings.data?.connections.length ?? 0) > 0;
 
-	// Auth seam: a 401 sends the user back through the boot/login flow.
-	createEffect(() => {
-		if (me.isError && me.error instanceof RelayError && me.error.status === 401) {
-			void navigate({ to: "/", replace: true });
-		}
-	});
-
 	const navItems: Array<{ id: SettingsSectionId; label: string; icon: Component; dot?: boolean }> = [
-		{ id: "account", label: "Account", icon: AccountIcon },
 		{ id: "appearance", label: "Appearance", icon: AppearanceIcon },
 		{ id: "connections", label: "Connections", icon: ConnectionsIcon, dot: connected() },
 		{ id: "model", label: "Default model", icon: ModelIcon },
@@ -1401,86 +1323,76 @@ function SettingsPanel(props: { onBack: () => void }) {
 	];
 
 	return (
-		<Show when={me.data} fallback={<BootScreen />}>
-			{(user) => (
-				<div class="settings">
-					<header class="settings-header">
-						<button type="button" class="settings-back" aria-label="Back" onClick={props.onBack}>
-							<BackIcon />
-							<span>Back</span>
-						</button>
-						<span class="settings-title">Settings</span>
-						<span class="settings-version">v{VERSION}</span>
-					</header>
+		<div class="settings">
+			<header class="settings-header">
+				<button type="button" class="settings-back" aria-label="Back" onClick={props.onBack}>
+					<BackIcon />
+					<span>Back</span>
+				</button>
+				<span class="settings-title">Settings</span>
+				<span class="settings-version">v{VERSION}</span>
+			</header>
 
-					<div class="settings-layout">
-						<nav class="settings-nav" aria-label="Settings sections" onKeyDown={onNavKeyDown}>
-							<For each={navItems}>
-								{(item) => (
-									<button
-										type="button"
-										id={`settings-nav-${item.id}`}
-										class="settings-nav-item"
-										classList={{ active: section() === item.id }}
-										aria-current={section() === item.id ? "page" : undefined}
-										onClick={() => selectSection(item.id)}
-									>
-										<span class="settings-nav-icon" aria-hidden="true">
-											<Dynamic component={item.icon} />
-										</span>
-										<span class="settings-nav-label">{item.label}</span>
-										<Show when={item.dot}>
-											<span class="settings-nav-dot" aria-hidden="true" />
-										</Show>
-									</button>
-								)}
-							</For>
-						</nav>
-
-						<div class="settings-body" ref={body}>
-							<div
-								class="settings-page"
-								classList={{ "settings-page-wide": section() === "usage" }}
-								role="tabpanel"
-								aria-label={section()}
+			<div class="settings-layout">
+				<nav class="settings-nav" aria-label="Settings sections" onKeyDown={onNavKeyDown}>
+					<For each={navItems}>
+						{(item) => (
+							<button
+								type="button"
+								id={`settings-nav-${item.id}`}
+								class="settings-nav-item"
+								classList={{ active: section() === item.id }}
+								aria-current={section() === item.id ? "page" : undefined}
+								onClick={() => selectSection(item.id)}
 							>
-								<Show when={section() === "account"}>
-									<div class="settings-stack">
-										<AccountSection user={user()} />
-										<AppearanceSection />
-									</div>
+								<span class="settings-nav-icon" aria-hidden="true">
+									<Dynamic component={item.icon} />
+								</span>
+								<span class="settings-nav-label">{item.label}</span>
+								<Show when={item.dot}>
+									<span class="settings-nav-dot" aria-hidden="true" />
 								</Show>
-								<Show when={section() === "appearance"}>
-									<div class="settings-stack">
-										<AppearanceSection />
-									</div>
-								</Show>
-								<Show when={section() === "connections"}>
-									<div class="settings-stack">
-										<ConnectionsSection />
-									</div>
-								</Show>
-								<Show when={section() === "model"}>
-									<div class="settings-stack">
-										<ModelSection />
-									</div>
-								</Show>
-								<Show when={section() === "usage"}>
-									<Suspense fallback={<SectionLoading />}>
-										<UsageSection />
-									</Suspense>
-								</Show>
-								<Show when={section() === "advanced" && settings.data?.canCustom}>
-									<div class="settings-stack">
-										<AdvancedSection />
-									</div>
-								</Show>
+							</button>
+						)}
+					</For>
+				</nav>
+
+				<div class="settings-body" ref={body}>
+					<div
+						class="settings-page"
+						classList={{ "settings-page-wide": section() === "usage" }}
+						role="tabpanel"
+						aria-label={section()}
+					>
+						<Show when={section() === "appearance"}>
+							<div class="settings-stack">
+								<AppearanceSection />
 							</div>
-						</div>
+						</Show>
+						<Show when={section() === "connections"}>
+							<div class="settings-stack">
+								<ConnectionsSection />
+							</div>
+						</Show>
+						<Show when={section() === "model"}>
+							<div class="settings-stack">
+								<ModelSection />
+							</div>
+						</Show>
+						<Show when={section() === "usage"}>
+							<Suspense fallback={<SectionLoading />}>
+								<UsageSection />
+							</Suspense>
+						</Show>
+						<Show when={section() === "advanced" && settings.data?.canCustom}>
+							<div class="settings-stack">
+								<AdvancedSection />
+							</div>
+						</Show>
 					</div>
 				</div>
-			)}
-		</Show>
+			</div>
+		</div>
 	);
 }
 

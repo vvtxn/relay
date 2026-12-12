@@ -69,26 +69,17 @@ modules stay Effect-free on purpose.
 - **Check formatting**: `pnpm fmt:check`
 - **Lint**: `pnpm lint`
 - **Type-check**: `pnpm check` (strict; checks every entrypoint)
-- **Run CLI (cloud, primary)**: `pnpm relay` (builds the bundled web app + CLI, starts/reuses the cloud server, then
-  the TUI; lifecycle-only subcommands skip builds — see `scripts/relay.ts`)
-- **Run CLI (local self-host)**: `pnpm relay:local` (SQLite + local auth; same subcommands)
-- **Open web client**: `pnpm relay web` / `pnpm relay:local web`
+- **Run CLI**: `pnpm relay` (builds the bundled web app + CLI, starts/reuses the local server, then the TUI;
+  lifecycle-only subcommands skip builds — see `scripts/relay.ts`)
+- **Open web client**: `pnpm relay web`
 - **List/attach threads**: `pnpm relay threads [--all]` and `pnpm relay attach <sessionId>`; one background server
   can serve several CLI processes, and runs continue after a CLI exits
-- **Choose the run mode**: `pnpm relay setup` (installed binary: `relay setup`) — fully local, or Turso session sync
-  with GitHub sign-in; writes `.env` and validates by restarting the background server
-- **Sign in / out**: `pnpm relay login` opens the sign-in panel (GitHub and/or local accounts) and waits for the
-  handoff; `pnpm relay logout` revokes this CLI's session
-- **Connect to a hosted server**: `pnpm relay connect <url>` writes `serverUrl` to `~/.relay/config.json`; `--local`
-  resets to the built-in local origin
-- **Uninstall the installed executable**: `relay remove [--purge]` (stops servers, removes the binary + assets; keeps
-  `~/.relay` unless `--purge`)
-- **Stop/status the background server**: `pnpm relay stop|status` / `pnpm relay:local stop|status` (mode-specific
-  state files)
-- **Manage workspaces**: `pnpm relay workspace add|list|remove [path]` or `pnpm relay:local workspace …`
-- **Install the shared terminal font**: `pnpm relay fonts install|status` or `pnpm relay:local fonts …`
-- **Run cloud server (foreground)**: `pnpm relay serve`
-- **Run local server (foreground)**: `pnpm relay:local serve`
+- **Uninstall the installed executable**: `relay remove [--purge]` (stops the server, removes the binary + assets;
+  keeps `~/.relay` unless `--purge`)
+- **Stop/status the background server**: `pnpm relay stop|status` (build-specific state files)
+- **Manage workspaces**: `pnpm relay workspace add|list|remove [path]`
+- **Install the shared terminal font**: `pnpm relay fonts install|status`
+- **Run server (foreground)**: `pnpm relay serve`
 - **Build web app**: `pnpm web:build` (Vite → `packages/web/dist`; served by the relay commands)
 - **Build web app + CLI bundle**: `pnpm build`
 - **Build Linux x64 single executable**: `pnpm build:sea` (outputs `dist/relay`)
@@ -126,13 +117,11 @@ syntax that requires transformation. The CLI and the single-executable entry are
 Relay reads a per-build env profile selected by `RELAY_ENV=dev|prod` (default: the build — `dev` for source runs, `prod`
 for the installed executable). Each profile loads `.env.<profile>`; a shared `.env` supplies cross-environment defaults
 and is overridden per key. Process env always wins. `scripts/run-env.ts` searches the main worktree, the current
-worktree root, then the working directory (later wins), so linked worktrees pick up the main checkout's secrets; the SEA
-entry searches the working directory, then `~/.relay`. Keep the two profiles on different Turso databases (for example
-`relay` for `dev`, `relay-prod` for `prod`). `packages/relay/core/env-file.ts` owns the resolution.
+worktree root, then the working directory (later wins), so linked worktrees pick up the main checkout's settings; the SEA
+entry searches the working directory, then `~/.relay`. The profile only separates configuration, ports, and state files
+between the two builds — Relay is always fully local. `packages/relay/core/env-file.ts` owns the resolution.
 
-- `pnpm relay` — cloud backend (Turso) under the `dev` profile; needs `TURSO_DB_URL`/`TURSO_DB_TOKEN`. GitHub sign-in is
-  enabled by `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET`.
-- `pnpm relay:local` — local backend (SQLite); ignores Turso/GitHub credentials and auto-authenticates loopback.
+- `pnpm relay` — local backend (SQLite) under the `dev` profile; no accounts, no cloud credentials.
 - `.env.example` — template for every key; copy to `.env.dev` (source) or `~/.relay/.env.prod` (installed binary).
 
 ### Skills

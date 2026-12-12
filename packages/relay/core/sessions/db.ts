@@ -237,7 +237,7 @@ export class DatabaseSessionStore implements SessionStore {
 
 	private async listWorkspacesPromise(ownerId: string): Promise<WorkspaceSummary[]> {
 		const result = await this.execute({
-			// Order by the selected alias: Turso's engine rejects ORDER BY MAX(...)
+			// Order by the selected alias: libSQL's engine rejects ORDER BY MAX(...)
 			// here ("misuse of aggregate function MAX()").
 			sql: `SELECT cwd, COALESCE(SUM(session_count), 0) AS session_count, MAX(last_activity) AS last_activity
 				FROM (
@@ -295,7 +295,7 @@ export class DatabaseSessionStore implements SessionStore {
 		if (this.maxSessionsPerWorkspace === 0) return 0;
 		const result = await this.execute({
 			// Count in a derived table so the engine never has to order by or
-			// filter an aggregate expression (Turso rejects some of those forms).
+			// filter an aggregate expression (libSQL rejects some of those forms).
 			sql: `SELECT owner_id, cwd FROM (
 				SELECT owner_id, cwd, COUNT(*) AS session_count
 				FROM sessions

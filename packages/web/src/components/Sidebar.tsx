@@ -15,8 +15,6 @@ import { displayPath, lastWorkspace, resolveWorkspaceInput, workspaceName } from
 const SIDEBAR_THREAD_LIMIT = 3;
 
 export function Sidebar(props: {
-	userName?: string | undefined;
-	avatarUrl?: string | undefined;
 	activeSessionId: string | null;
 	activeWorkspace: string | null;
 	onOpenSettings: () => void;
@@ -333,13 +331,8 @@ export function Sidebar(props: {
 					onFocus={prefetchSettings}
 					onClick={props.onOpenSettings}
 				>
-					<span class="status-user">
-						<Show when={props.avatarUrl}>
-							<img class="avatar" src={props.avatarUrl} alt="" />
-						</Show>
-						<span class="status-meta">{props.userName ?? "Account"}</span>
-					</span>
-					<span class="sidebar-user-action">settings</span>
+					<span class="status-meta">settings</span>
+					<span class="sidebar-user-action">open</span>
 				</button>
 			</div>
 		</aside>

@@ -7,15 +7,13 @@ import { type ServerBuild, serverBuild } from "./paths.ts";
  * Relay environment profiles.
  *
  * `dev` and `prod` map to separate env files (`.env.dev` / `.env.prod`) so a
- * source checkout and the installed release can point at different databases
- * while running side by side. The profile also selects which of the two
- * production Turso databases a build talks to: `pnpm relay` is `dev`, the
- * installed executable is `prod`.
+ * source checkout and the installed release can keep different ports, state
+ * files, and local settings while running side by side. `pnpm relay` is `dev`,
+ * the installed executable is `prod`.
  *
- * `RELAY_ENV` overrides the build-derived default when set explicitly (for
- * example running the bundled CLI against the production database on purpose).
- * It is read from the process environment only: a value inside an env file
- * cannot change which file is loaded and is overwritten after loading.
+ * `RELAY_ENV` overrides the build-derived default when set explicitly. It is
+ * read from the process environment only: a value inside an env file cannot
+ * change which file is loaded and is overwritten after loading.
  */
 
 export type RelayEnv = ServerBuild;

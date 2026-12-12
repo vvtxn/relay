@@ -73,5 +73,5 @@ case ":$PATH:" in
 esac
 
 say ""
-say "Run \`relay\` to start, or \`relay login\` to sign in to a server."
+say "Run \`relay\` to start."
 say "Uninstall with \`relay remove\` (add --purge to delete ~/.relay)."

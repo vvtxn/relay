@@ -12,9 +12,8 @@ import { sessionsQuery, settingsQuery, workspacesQuery } from "#/api/queries.ts"
 import { runtime } from "#/api/runtime.ts";
 import { readStoredSessionId } from "#/api/storage.ts";
 import { addWorkspace } from "#/api/workspaces.ts";
-import { readReturnTo } from "#/auth/auth.ts";
 import { AppShell } from "#/components/AppShell.tsx";
-import { BootError, BootScreen, LoginScreen } from "#/components/BootScreen.tsx";
+import { BootError, BootScreen } from "#/components/BootScreen.tsx";
 import { ModelSelector } from "#/components/ModelSelector.tsx";
 import { RelayAnimation } from "#/components/RelayAnimation.tsx";
 import { formatExactTime, formatRelativeTime, runPhaseLabel, threadPreview, timestampValue } from "#/state/format.ts";
@@ -28,7 +27,7 @@ import {
 } from "#/state/workspace.ts";
 import { VERSION } from "#/version.ts";
 
-type ReadyBoot = Extract<BootResult, { kind: "ready" }>;
+type ReadyBoot = BootResult;
 
 /** Workspaces whose thread lists the overview tracks for recent activity. */
 const MAX_TRACKED_WORKSPACES = 4;
@@ -51,25 +50,16 @@ function activityValue(workspace: WorkspaceSummary): number {
 }
 
 /**
- * The root view: every workspace the user has, plus a way back into the last
- * chat. Boot/auth lives here; unlike the old boot page it never creates or
- * opens a session by itself.
+ * The root view: every workspace on this machine, plus a way back into the last
+ * chat. It never creates or opens a session by itself.
  */
 export function OverviewPage() {
-	const [result, { refetch }] = createResource(() => runtime.runPromise(bootstrap));
+	const [result] = createResource(() => runtime.runPromise(bootstrap));
 
 	createEffect(() => {
 		const boot = result();
-		if (!boot || boot.kind !== "ready") return;
-		// An already-signed-in browser that arrived through the CLI handoff still
-		// needs to visit the return target so the server delivers a token.
-		const returnTo = readReturnTo();
-		if (returnTo) {
-			globalThis.location.assign(returnTo);
-			return;
-		}
+		if (!boot) return;
 		// Seed the layout caches so the first render of the shell needs no fetches.
-		queryClient.setQueryData(queryKeys.me, boot.me);
 		queryClient.setQueryData(queryKeys.config, boot.config);
 		queryClient.setQueryData(queryKeys.workspace, { cwd: boot.defaultCwd });
 		if (boot.workspaces) queryClient.setQueryData(queryKeys.workspaces, boot.workspaces);
@@ -84,15 +74,7 @@ export function OverviewPage() {
 		}
 	});
 
-	const ready = createMemo<ReadyBoot | undefined>(() => {
-		const boot = result();
-		return boot && boot.kind === "ready" ? boot : undefined;
-	});
-
-	const unauthenticated = createMemo(() => {
-		const boot = result();
-		return boot && boot.kind === "unauthenticated" ? boot : undefined;
-	});
+	const ready = createMemo<ReadyBoot | undefined>(() => result());
 
 	return (
 		<Switch>
@@ -100,15 +82,6 @@ export function OverviewPage() {
 				<BootScreen />
 			</Match>
 			<Match when={result.error}>{(error) => <BootError message={toMessage(error())} />}</Match>
-			<Match when={unauthenticated()}>
-				{(boot) => (
-					<LoginScreen
-						methods={boot().health.authMethods ?? ["github"]}
-						localSignup={boot().health.localSignup ?? false}
-						onAuthenticated={() => void refetch()}
-					/>
-				)}
-			</Match>
 			<Match when={ready()}>{(boot) => <OverviewContent boot={boot()} />}</Match>
 		</Switch>
 	);
@@ -128,8 +101,6 @@ function OverviewContent(props: { boot: ReadyBoot }) {
 
 	return (
 		<AppShell
-			userName={props.boot.me.name}
-			avatarUrl={props.boot.me.avatarUrl}
 			activeSessionId={null}
 			activeWorkspace={null}
 			onOpenSettings={() => void navigate({ to: "/settings" })}

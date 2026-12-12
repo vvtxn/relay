@@ -8,27 +8,22 @@ import { homeDir, relayDir, serverBuild, type ServerBuild } from "@vvtxn/relay/c
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
 import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
 import type { BoxManagerConfig, BoxProfile, BoxSecret } from "@vvtxn/box/types.ts";
-import type { AuthMethod } from "@vvtxn/client/protocol.ts";
-
-/** Product mode. Cloud is the primary deployment; local is the self-hosted desktop mode. */
-export type RelayFlavor = "local" | "cloud";
 
 /** Backend holding per-user settings (the LLM API key). */
 export type SettingsStoreBackend = "file" | "database";
 
-/** Local SQLite file or a remote Turso/libSQL database. */
-export type DatabaseBackend =
-	| { kind: "local"; path: string; url: string }
-	| { kind: "turso"; url: string; authToken: string };
+/** Embedded SQLite database backing sessions, workspaces, and usage. */
+export interface DatabaseBackend {
+	path: string;
+	url: string;
+}
 
 export interface ServerConfig {
-	/** Product mode. */
-	flavor: RelayFlavor;
 	/** Build serving this process: source (`dev`) or the installed executable (`prod`). */
 	build: ServerBuild;
 	/** Port to listen on. */
 	port: number;
-	/** Hostname to bind. Localhost-only by default. */
+	/** Hostname to bind; Relay is loopback-only. */
 	hostname: string;
 	/** LLM API flavor the server talks to. */
 	provider: ProviderKind;
@@ -44,30 +39,18 @@ export interface ServerConfig {
 	preserveRecentTurns: number;
 	/** Max completion tokens per LLM message. */
 	maxCompletionTokens: number;
-	/** Allow users to point Relay at a custom LLM base URL. Local-only by default. */
+	/** Allow users to point Relay at a custom LLM base URL. */
 	allowCustomLlm: boolean;
-	/** Database backend and its connection details. */
+	/** Embedded SQLite database and its connection URL. */
 	database: DatabaseBackend;
-	/** Authentication methods this server offers. */
-	authMethods: AuthMethod[];
-	/** Allow visitors to create local accounts. */
-	localSignup: boolean;
-	/** GitHub App client id (empty in local mode). */
-	githubClientId: string;
-	/** GitHub App client secret (empty in local mode). */
-	githubClientSecret: string;
-	/** Public base URL of this server, used to build the OAuth redirect URI. */
+	/** Browser-facing origin of this server (always loopback). */
 	publicUrl: string;
-	/** Session lifetime in days (sliding). */
-	sessionTtlDays: number;
 	/** Default workspace cwd when a client doesn't specify one (server's cwd). */
 	defaultCwd: string;
 	/** Absolute roots a session workspace must sit within (empty = allow any). */
 	workspaceRoots: string[];
 	/** Maximum persisted sessions kept per owner and workspace. `0` = unlimited. */
 	maxSessionsPerWorkspace: number;
-	/** Allowed GitHub logins or numeric ids (empty = allow any). */
-	allowedGithub: string[];
 	/** Backend storing per-user API keys: local files (default) or the database. */
 	settingsStore: SettingsStoreBackend;
 	/** Directory for local state: settings files and the generated master key. */
@@ -90,8 +73,6 @@ const DEFAULT_HOSTNAME = "127.0.0.1";
 const DEFAULT_OPENAI_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
 const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
-const DEFAULT_SESSION_TTL_DAYS = 30;
-const DEFAULT_CLOUD_SESSION_LIMIT = 10;
 
 /** Trimmed, non-empty env value. Empty values count as unset. */
 function envValue(env: Record<string, string | undefined>, key: string): string | undefined {
@@ -106,15 +87,6 @@ function expandHomePath(value: string): string {
 		if (home) return resolve(home, value.slice(2));
 	}
 	return resolve(value);
-}
-
-/** Comma-separated list, trimmed and without empties. */
-function parseList(value: string | undefined): string[] {
-	if (!value) return [];
-	return value
-		.split(",")
-		.map((part) => part.trim())
-		.filter(Boolean);
 }
 
 /** Parse a positive integer env var, throwing on malformed values. */
@@ -190,10 +162,7 @@ function hostGitHubToken(host: string): string | undefined {
 	}
 }
 
-function boxConfigFromEnv(
-	env: Record<string, string | undefined>,
-	options: { flavor: RelayFlavor; defaultCwd: string; mirrorHostGit: boolean },
-): BoxManagerConfig {
+function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: string): BoxManagerConfig {
 	const dataDir = expandHomePath(envValue(env, "RELAY_BOX_DATA_DIR") ?? join(relayDir(), "boxes"));
 	const cacheDir = expandHomePath(envValue(env, "RELAY_BOX_CACHE_DIR") ?? join(relayDir(), "box-cache"));
 	const workspaceRoot = expandHomePath(
@@ -205,22 +174,17 @@ function boxConfigFromEnv(
 	const requestedProfile = boxProfileEnv(env.RELAY_BOX_PROFILE, "tiny", "RELAY_BOX_PROFILE");
 	const explicitToken =
 		envValue(env, "RELAY_BOX_GITHUB_TOKEN") ?? envValue(env, "GITHUB_TOKEN") ?? envValue(env, "GH_TOKEN");
-	// A single-user server mirrors the operator's own `gh` session into the box
-	// pool: local mode always, and cloud mode while it is bound to loopback. The
-	// token stays on the host and is substituted only for the git host. A
-	// network-exposed server belongs to many users, so it never reads the host's
-	// login and needs an explicit token instead.
-	const gitHost =
-		envValue(env, "RELAY_BOX_GIT_HOST") ??
-		(options.mirrorHostGit ? projectGitHost(options.defaultCwd) : undefined) ??
-		"github.com";
+	// A single-user local server mirrors the operator's own `gh` session into the
+	// box pool. The token stays on the host and is substituted only for the git
+	// host.
+	const gitHost = envValue(env, "RELAY_BOX_GIT_HOST") ?? projectGitHost(defaultCwd) ?? "github.com";
 	// `gh` talks to api.github.com; git push uses github.com. Both must be
 	// allowed for the placeholder to be substituted.
 	const gitHosts = gitHost === "github.com" ? ["github.com", "api.github.com", "uploads.github.com"] : [gitHost];
 	// Resolved per lease: `gh auth login` or a rotated token applies to the next
 	// box instead of requiring a server restart. A changed set recreates the VM.
 	const resolveSecrets = (): readonly BoxSecret[] => {
-		const token = explicitToken ?? (options.mirrorHostGit ? hostGitHubToken(gitHost) : undefined);
+		const token = explicitToken ?? hostGitHubToken(gitHost);
 		return token ? [{ envVar: "GITHUB_TOKEN", value: token, allowedHosts: gitHosts }] : [];
 	};
 	const profile = profileRank(requestedProfile) > profileRank(maxProfile) ? maxProfile : requestedProfile;
@@ -282,38 +246,6 @@ export function isLoopbackHost(host: string): boolean {
 	return parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
 }
 
-/** Bracket an IPv6 literal for use in an origin. */
-function originHost(host: string): string {
-	return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-}
-
-/** Validate the public origin used for OAuth callbacks and secure cookies. */
-function resolvePublicUrl(env: Record<string, string | undefined>, hostname: string, port: number): string {
-	const value = envValue(env, "RELAY_PUBLIC_URL") ?? `http://${originHost(hostname)}:${port}`;
-	let parsed: URL;
-	try {
-		parsed = new URL(value);
-	} catch {
-		throw new Error("RELAY_PUBLIC_URL must be a valid absolute URL");
-	}
-	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-		throw new Error("RELAY_PUBLIC_URL must use http or https");
-	}
-	if (parsed.search || parsed.hash) {
-		throw new Error("RELAY_PUBLIC_URL must not include a query string or fragment");
-	}
-	return `${parsed.protocol}//${parsed.host}${parsed.pathname}`.replace(/\/+$/, "");
-}
-
-function parseFlavor(env: Record<string, string | undefined>): RelayFlavor {
-	const value = envValue(env, "RELAY_FLAVOR");
-	if (!value) return "cloud";
-	if (value !== "local" && value !== "cloud") {
-		throw new Error(`RELAY_FLAVOR must be "local" or "cloud" (got "${value}")`);
-	}
-	return value;
-}
-
 function parseProvider(env: Record<string, string | undefined>): ProviderKind {
 	const value = envValue(env, "LLM_PROVIDER") ?? "openai";
 	if (value !== "openai" && value !== "anthropic") {
@@ -322,36 +254,19 @@ function parseProvider(env: Record<string, string | undefined>): ProviderKind {
 	return value;
 }
 
-function resolveDatabase(
-	flavor: RelayFlavor,
-	env: Record<string, string | undefined>,
-	dataDir: string,
-): DatabaseBackend {
-	if (flavor === "local") {
-		const rawPath = envValue(env, "RELAY_DB_PATH") ?? join(dataDir, "relay.db");
-		const path = rawPath === ":memory:" ? rawPath : expandHomePath(rawPath);
-		return {
-			kind: "local",
-			path,
-			url: path === ":memory:" ? "file::memory:" : pathToFileURL(path).href,
-		};
-	}
-
-	const url = envValue(env, "TURSO_DB_URL");
-	const authToken = envValue(env, "TURSO_DB_TOKEN");
-	if (!url) throw new Error("TURSO_DB_URL is required in cloud mode");
-	if (!authToken) throw new Error("TURSO_DB_TOKEN is required in cloud mode");
-	if (!/^(?:libsql|turso|https):\/\//i.test(url)) {
-		throw new Error("TURSO_DB_URL must be a libsql://, turso://, or https:// URL in cloud mode");
-	}
-	return { kind: "turso", url, authToken };
+function resolveDatabase(env: Record<string, string | undefined>, dataDir: string): DatabaseBackend {
+	const rawPath = envValue(env, "RELAY_DB_PATH") ?? join(dataDir, "relay.db");
+	const path = rawPath === ":memory:" ? rawPath : expandHomePath(rawPath);
+	return {
+		path,
+		url: path === ":memory:" ? "file::memory:" : pathToFileURL(path).href,
+	};
 }
 
 export function serverConfigFromEnv(env: Record<string, string | undefined> = { ...process.env }): ServerConfig {
 	const build = serverBuild();
 	const port = positiveInt(env.RELAY_PORT, build === "dev" ? DEFAULT_DEV_PORT : DEFAULT_PORT, "RELAY_PORT", 65_535);
-	const hostname = envValue(env, "RELAY_HOST") ?? DEFAULT_HOSTNAME;
-	const flavor = parseFlavor(env);
+	const hostname = DEFAULT_HOSTNAME;
 	const provider = parseProvider(env);
 	const configuredModel = envValue(env, "LLM_MODEL");
 	if (!configuredModel && provider === "anthropic") {
@@ -363,64 +278,10 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		(provider === "anthropic" ? DEFAULT_ANTHROPIC_BASE_URL : DEFAULT_OPENAI_BASE_URL);
 
 	const dataDir = expandHomePath(envValue(env, "RELAY_DATA_DIR") ?? relayDir());
-	const database = resolveDatabase(flavor, env, dataDir);
-	const publicUrl = resolvePublicUrl(env, hostname, port);
-
-	// Authentication is a set of methods, not a single mode: a server can offer
-	// GitHub, local accounts, or both. On loopback, local auto-auth is the
-	// default only when GitHub identity is not configured: a cloud server with
-	// GitHub should sign in as GitHub, otherwise the auto-seeded local user
-	// shadows the sign-in panel and owns the data. Explicit RELAY_LOCAL_AUTH
-	// still enables local accounts alongside GitHub; a non-loopback host always
-	// opts in.
-	const githubClientId = envValue(env, "GITHUB_APP_CLIENT_ID") ?? "";
-	const githubClientSecret = envValue(env, "GITHUB_APP_CLIENT_SECRET") ?? "";
-	const hasGithubCredentials = githubClientId !== "" && githubClientSecret !== "";
-	const loopbackHost = isLoopbackHost(hostname);
-	const localAuthDefault = loopbackHost && (flavor === "local" || !hasGithubCredentials);
-	const localAuthEnabled = booleanEnv(env.RELAY_LOCAL_AUTH, localAuthDefault, "RELAY_LOCAL_AUTH");
-	const authMethods: AuthMethod[] = [];
-	if (hasGithubCredentials) authMethods.push("github");
-	if (localAuthEnabled) authMethods.push("local");
-	if (authMethods.length === 0) {
-		throw new Error(
-			"No authentication method is enabled. Configure GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET, " +
-				"or set RELAY_LOCAL_AUTH=1 to accept local accounts.",
-		);
-	}
-	// Self-signup defaults to on for a loopback server (the operator's own
-	// machine) and off for a shared host, where accounts must be provisioned.
-	const localSignup = localAuthEnabled && booleanEnv(env.RELAY_LOCAL_SIGNUP, loopbackHost, "RELAY_LOCAL_SIGNUP");
-
-	const rawRoots = parseList(env.RELAY_WORKSPACE_ROOTS);
-	// A loopback server runs as this user on this machine, so it may work in any
-	// directory. A non-loopback server defaults to the server user's home; the
-	// hardening block below requires explicit roots for it anyway.
-	const defaultRoots = isLoopbackHost(hostname) ? [] : homeRoots();
-	const workspaceRoots = rawRoots.includes("*")
-		? []
-		: (rawRoots.length > 0 ? rawRoots : defaultRoots).map((root) => resolve(root));
-	const allowedGithub = parseList(env.AUTH_ALLOWED_GITHUB).map((entry) => entry.toLowerCase());
-
-	// Exposing a server beyond loopback requires an explicit HTTPS origin (OAuth
-	// and the session cookie both need it) and explicit allowlists.
-	if (!loopbackHost) {
-		if (!envValue(env, "RELAY_PUBLIC_URL")) {
-			throw new Error("RELAY_PUBLIC_URL is required when binding a non-loopback host");
-		}
-		if (!publicUrl.startsWith("https://")) {
-			throw new Error("RELAY_PUBLIC_URL must be https when binding a non-loopback host");
-		}
-		if (authMethods.includes("github") && allowedGithub.length === 0) {
-			throw new Error("AUTH_ALLOWED_GITHUB is required when binding a non-loopback host with GitHub auth");
-		}
-		if (rawRoots.length === 0) {
-			throw new Error("RELAY_WORKSPACE_ROOTS is required when binding a non-loopback host");
-		}
-		if (rawRoots.includes("*")) {
-			throw new Error("RELAY_WORKSPACE_ROOTS=* is not allowed when binding a non-loopback host");
-		}
-	}
+	const database = resolveDatabase(env, dataDir);
+	const publicUrl = `http://${hostname}:${port}`;
+	// The operator owns this machine, so a session workspace may live anywhere.
+	const workspaceRoots: string[] = [];
 
 	// Per-user settings: local files by default so API keys never reach the
 	// database; the database backend requires an explicit master key.
@@ -434,21 +295,18 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		throw new Error("RELAY_SECRET_KEY (or RELAY_SECRET_KEY_FILE) is required when RELAY_SETTINGS_STORE=database");
 	}
 
-	// Canonicalize the default workspace and require it to satisfy the same
-	// rules as a client-supplied path, so the server never advertises a
-	// workspace it would refuse to create.
+	// Canonicalize the default workspace so the server never advertises a path
+	// it would refuse to create.
 	const candidateCwd = envValue(env, "RELAY_WORKSPACE") ?? process.cwd();
 	const defaultWorkspace = validateWorkspacePathSync(candidateCwd, workspaceRoots);
 	if (!defaultWorkspace.ok) {
 		throw new Error(
 			`Default workspace "${candidateCwd}" is not usable: ${defaultWorkspace.message}. ` +
-				`Set RELAY_WORKSPACE, or allow more roots via RELAY_WORKSPACE_ROOTS ` +
-				`(use RELAY_WORKSPACE_ROOTS=* to allow any directory).`,
+				`Set RELAY_WORKSPACE to an existing directory.`,
 		);
 	}
 
 	return {
-		flavor,
 		build,
 		port,
 		hostname,
@@ -459,42 +317,22 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		maxTokens: Number(env.LLM_MAX_TOKENS ?? 350_000),
 		preserveRecentTurns: Number(env.LLM_PRESERVE_RECENT_TURNS ?? 6),
 		maxCompletionTokens: Number(env.LLM_MAX_COMPLETION_TOKENS ?? 16_384),
-		// Custom endpoints let a user pick any URL the server can reach, which is
-		// an SSRF surface for shared deployments. Enable explicitly in cloud mode.
-		allowCustomLlm: booleanEnv(env.RELAY_LLM_ALLOW_CUSTOM, flavor === "local", "RELAY_LLM_ALLOW_CUSTOM"),
+		allowCustomLlm: booleanEnv(env.RELAY_LLM_ALLOW_CUSTOM, true, "RELAY_LLM_ALLOW_CUSTOM"),
 		database,
-		authMethods,
-		localSignup,
-		githubClientId,
-		githubClientSecret,
 		publicUrl,
-		sessionTtlDays: positiveInt(env.AUTH_SESSION_TTL_DAYS, DEFAULT_SESSION_TTL_DAYS, "AUTH_SESSION_TTL_DAYS", 365),
 		defaultCwd: defaultWorkspace.path,
 		workspaceRoots,
 		maxSessionsPerWorkspace: nonNegativeInt(
 			env.RELAY_MAX_SESSIONS_PER_WORKSPACE,
-			flavor === "local" ? 0 : DEFAULT_CLOUD_SESSION_LIMIT,
+			0,
 			"RELAY_MAX_SESSIONS_PER_WORKSPACE",
 			10_000,
 		),
-		allowedGithub,
 		settingsStore,
 		dataDir,
 		secretKey,
 		secretKeyFile,
 		staticDir: envValue(env, "RELAY_STATIC_DIR") ?? null,
-		box: boxConfigFromEnv(env, {
-			flavor,
-			defaultCwd: defaultWorkspace.path,
-			// A loopback server runs as this user on this machine, so its boxes may
-			// use the operator's own `gh` login even in cloud mode.
-			mirrorHostGit: flavor === "local" || loopbackHost,
-		}),
+		box: boxConfigFromEnv(env, defaultWorkspace.path),
 	};
-}
-
-/** The default workspace roots: the server user's home, or none when unknown. */
-function homeRoots(): string[] {
-	const home = homeDir();
-	return home ? [home] : [];
 }

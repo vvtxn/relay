@@ -3,8 +3,7 @@ import { Link, useNavigate, useParams } from "@tanstack/solid-router";
 import { useMutation, useQuery } from "@tanstack/solid-query";
 import { decodeWorkspaceToken, encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
 import type { WorkspaceSummary } from "@vvtxn/relay/core/sessions/index.ts";
-import { RelayError } from "@vvtxn/client/services.ts";
-import { configQuery, meQuery, sessionsQuery, workspacesQuery } from "#/api/queries.ts";
+import { configQuery, sessionsQuery, workspacesQuery } from "#/api/queries.ts";
 import { startChat } from "#/api/open-chat.ts";
 import { addWorkspace } from "#/api/workspaces.ts";
 import { AppShell } from "#/components/AppShell.tsx";
@@ -30,7 +29,6 @@ export function WorkspacePage() {
 	const navigate = useNavigate();
 	const cwd = createMemo(() => decodeWorkspaceToken(params().token));
 
-	const me = useQuery(() => meQuery);
 	const config = useQuery(() => configQuery);
 	const workspaces = useQuery(() => workspacesQuery);
 	const sessions = useQuery(() => sessionsQuery(cwd() ?? ""));
@@ -46,11 +44,6 @@ export function WorkspacePage() {
 	createEffect(() => {
 		const home = config.data?.home;
 		if (home) setHomeDir(home);
-	});
-	createEffect(() => {
-		if (me.isError && me.error instanceof RelayError && me.error.status === 401) {
-			void navigate({ to: "/", replace: true });
-		}
 	});
 
 	const entry = createMemo(() => (workspaces.data ?? []).find((workspace) => workspace.cwd === cwd()));
@@ -102,14 +95,9 @@ export function WorkspacePage() {
 	}
 
 	return (
-		<Show
-			when={!me.isError && !config.isError}
-			fallback={<BootError message={errorMessage(me.error ?? config.error)} />}
-		>
-			<Show when={me.data && config.data} fallback={<BootScreen />}>
+		<Show when={!config.isError} fallback={<BootError message={errorMessage(config.error)} />}>
+			<Show when={config.data} fallback={<BootScreen />}>
 				<AppShell
-					userName={me.data!.name}
-					avatarUrl={me.data!.avatarUrl}
 					activeSessionId={null}
 					activeWorkspace={cwd()}
 					onOpenSettings={() => void navigate({ to: "/settings" })}

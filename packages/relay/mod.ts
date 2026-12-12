@@ -133,30 +133,11 @@ export type {
 	WorkspaceSummary,
 } from "./core/sessions/index.ts";
 
-// Authentication
-export {
-	authenticate,
-	clearStoredSession,
-	DatabaseAuthSessionStore,
-	DatabaseUserStore,
-	GitHubAuthProvider,
-	readStoredSession,
-	writeStoredSession,
-} from "./core/index.ts";
-export type {
-	AuthenticatedUser,
-	AuthIdentity,
-	AuthProvider,
-	AuthSession,
-	AuthSessionStore,
-	GitHubProfile,
-	StoredSession,
-	UserDirectory,
-	UserStore,
-} from "./core/index.ts";
+// Local identity
+export type { AuthenticatedUser, AuthIdentity, UserDirectory, UserStore } from "./core/index.ts";
 
-// Database (shared Turso client for the session and user stores)
-export { createDatabaseClient, normalizeDatabaseUrl } from "./core/database.ts";
+// Database (embedded SQLite)
+export { createDatabaseClient } from "./core/database.ts";
 export type { DatabaseClient, DatabaseCredentials } from "./core/database.ts";
 
 // Paths

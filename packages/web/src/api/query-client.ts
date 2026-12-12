@@ -1,8 +1,8 @@
 import { QueryClient } from "@tanstack/solid-query";
 
 /**
- * Shared query cache. Server state (identity, workspace, sessions, files)
- * lives here; live run state lives in the session stream store instead.
+ * Shared query cache. Server state (workspace, sessions, files) lives here;
+ * live run state lives in the session stream store instead.
  */
 export const queryClient = new QueryClient({
 	defaultOptions: {
@@ -19,7 +19,6 @@ export const queryClient = new QueryClient({
 
 /** Query key helpers — one place so reads and invalidations cannot drift. */
 export const queryKeys = {
-	me: ["me"] as const,
 	config: ["config"] as const,
 	settings: ["settings"] as const,
 	models: (preset: string) => ["models", preset] as const,

@@ -11,7 +11,6 @@ import type {
 	ErrorResponse,
 	FileListResponse,
 	HealthResponse,
-	MeResponse,
 	ModelCatalogResponse,
 	ModelsResponse,
 	OpenSessionResponse,
@@ -81,10 +80,6 @@ export class RelayClient {
 
 	async health(): Promise<HealthResponse> {
 		return await this.get("/api/health");
-	}
-
-	async me(): Promise<MeResponse> {
-		return await this.get("/api/me");
 	}
 
 	async workspace(): Promise<WorkspaceResponse> {

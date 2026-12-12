@@ -283,75 +283,6 @@ body {
 	gap: 0.5rem;
 }
 
-.boot-divider {
-	display: flex;
-	align-items: center;
-	gap: 0.6rem;
-	color: var(--relay-text-faint, #606060);
-	font-size: 0.72rem;
-	text-transform: uppercase;
-	letter-spacing: 0.2em;
-}
-
-.boot-divider::before,
-.boot-divider::after {
-	content: "";
-	flex: 1;
-	height: 1px;
-	background: var(--relay-border, #303030);
-}
-
-.boot-form {
-	display: flex;
-	flex-direction: column;
-	gap: 0.6rem;
-	text-align: left;
-}
-
-.boot-field {
-	display: flex;
-	flex-direction: column;
-	gap: 0.25rem;
-	font-size: 0.78rem;
-	color: var(--relay-text-dim, #808080);
-}
-
-.boot-field input {
-	padding: 0.45rem 0.6rem;
-	color: var(--relay-text, #e0e0e0);
-	background: var(--relay-background, #0a0a0a);
-	border: 1px solid var(--relay-border, #303030);
-	border-radius: 6px;
-	font: inherit;
-}
-
-.boot-field input:focus {
-	outline: none;
-	border-color: var(--relay-accent, #d8d8d8);
-}
-
-.boot-form-error {
-	color: var(--relay-error, #b0a0a0);
-	font-size: 0.8rem;
-}
-
-.boot-link {
-	align-self: center;
-	padding: 0;
-	color: var(--relay-text-dim, #808080);
-	background: none;
-	border: none;
-	font: inherit;
-	font-size: 0.8rem;
-	cursor: pointer;
-	text-decoration: underline;
-	text-underline-offset: 3px;
-}
-
-.boot-link:hover {
-	color: var(--relay-text, #e0e0e0);
-}
-
 .spinner {
 	width: 14px;
 	height: 14px;
@@ -686,10 +617,6 @@ body {
 	color: var(--relay-text, #f2f2f2);
 }
 
-.sidebar-user .status-user {
-	overflow: hidden;
-}
-
 .sidebar-user-action {
 	color: var(--relay-text-faint, #606060);
 	text-transform: uppercase;
@@ -735,22 +662,6 @@ body {
 	text-overflow: ellipsis;
 }
 
-.status-user {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.45rem;
-	min-width: 0;
-}
-
-.avatar {
-	width: 18px;
-	height: 18px;
-	border-radius: 50%;
-	object-fit: cover;
-	border: 1px solid var(--relay-border, #303030);
-	flex-shrink: 0;
-}
-
 .status-stat {
 	display: flex;
 	align-items: center;
@@ -774,22 +685,6 @@ body {
 	width: 1px;
 	height: 14px;
 	background: var(--relay-border, #303030);
-}
-
-.status-action {
-	background: none;
-	border: none;
-	color: var(--relay-text-dim, #808080);
-	cursor: pointer;
-	font-family: inherit;
-	font-size: 0.82rem;
-	letter-spacing: 0.1em;
-	padding: 0;
-	text-transform: uppercase;
-}
-
-.status-action:hover {
-	color: var(--relay-text, #f2f2f2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2036,87 +1931,6 @@ body {
 	background: var(--relay-surface, #101010);
 	border: 1px solid var(--relay-border, #303030);
 	border-radius: 10px;
-}
-
-/* Account */
-
-.settings-profile {
-	flex-direction: row;
-	align-items: center;
-	gap: 0.9rem;
-}
-
-.avatar-lg {
-	width: 42px;
-	height: 42px;
-	border-radius: 50%;
-	object-fit: cover;
-	border: 1px solid var(--relay-border, #303030);
-	flex-shrink: 0;
-}
-
-.avatar-fallback {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	background: var(--relay-surface-elevated, #181818);
-	color: var(--relay-text-dim, #808080);
-	font-size: 1rem;
-	font-weight: 700;
-}
-
-.settings-profile-copy {
-	display: flex;
-	flex-direction: column;
-	gap: 0.12rem;
-	min-width: 0;
-	flex: 1;
-}
-
-.settings-profile-name {
-	color: var(--relay-text, #f2f2f2);
-	font-size: 0.95rem;
-	font-weight: 700;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.settings-profile-meta {
-	color: var(--relay-text-faint, #606060);
-	font-size: 0.78rem;
-}
-
-.settings-facts {
-	margin: 0;
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-	gap: 0.75rem;
-}
-
-.settings-fact {
-	display: flex;
-	flex-direction: column;
-	gap: 0.25rem;
-	padding: 0.75rem 0.9rem;
-	background: var(--relay-surface, #101010);
-	border: 1px solid var(--relay-border, #303030);
-	border-radius: 8px;
-}
-
-.settings-fact dt {
-	color: var(--relay-text-faint, #606060);
-	font-size: 0.68rem;
-	font-weight: 700;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
-}
-
-.settings-fact dd {
-	margin: 0;
-	color: var(--relay-text-muted, #c0c0c0);
-	font-size: 0.82rem;
-	word-break: break-word;
 }
 
 /* Appearance */

@@ -97,12 +97,6 @@ function loadEnvFiles(): void {
 	process.env[RELAY_ENV_VAR] = env;
 }
 
-function applyLocalDefaults(): void {
-	if (!isSea()) return;
-	if (!process.env.RELAY_FLAVOR) process.env.RELAY_FLAVOR = "local";
-}
-
 loadEnvFiles();
-applyLocalDefaults();
 ensureRuntime();
 await import("@vvtxn/cli");

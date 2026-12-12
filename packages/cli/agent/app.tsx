@@ -794,7 +794,7 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Boot — verify the server is reachable, resolve the user, create a session
+// Boot — verify the server is reachable, then create a session
 // ---------------------------------------------------------------------------
 
 type BootState =
@@ -813,8 +813,9 @@ async function bootstrap(): Promise<void> {
 		} catch {
 			throw new Error(`Cannot reach the Relay server at ${serverUrl()}. Start one with 'relay serve'.`);
 		}
-		// `me()` validates the session; the CLI no longer renders the user identity.
-		const [, info] = await Promise.all([getClient().me(), getClient().getConfig()]);
+		// Resolve the server's effective model selection, then open or create the
+		// initial thread for this workspace.
+		const info = await getClient().getConfig();
 		const sessionId = await initialSession(workspaceCwd());
 		boot.value = { kind: "ready", sessionId, info };
 	} catch (error) {

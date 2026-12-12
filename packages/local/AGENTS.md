@@ -25,9 +25,8 @@ local/
   (`@libsql/linux-x64-gnu`, `@superradcompany/microsandbox-linux-x64-gnu`); `RELAY_DB_MODULE` points `createRequire` at
   the extracted runtime and `RELAY_RUNTIME_ROOT` is the directory the box runtime imports from.
 - `RELAY_STATIC_DIR` points at the extracted web build; `RELAY_FONT_DIR` points at the extracted fonts.
-- The binary defaults to local mode; `RELAY_FLAVOR=cloud` in the environment or `.env.prod` runs the same executable
-  against Turso and GitHub. It reads the `prod` profile by default (`RELAY_ENV` overrides), loading `.env.prod` from the
-  working directory, then `~/.relay`.
+- It reads the `prod` profile by default (`RELAY_ENV` overrides), loading `.env.prod` from the working directory,
+  then `~/.relay`. The binary runs the same fully local server as the CLI.
 - The binary re-executes itself with `serve` for the background server, so source entry paths are never used in SEA.
 
 ## Rules

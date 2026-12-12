@@ -12,7 +12,6 @@ import type {
 	CreateSessionRequest,
 	CreateSessionResponse,
 	LlmModelSelection,
-	MeResponse,
 	OpenSessionResponse,
 	RunListResponse,
 	SendMessageRequest,
@@ -77,19 +76,6 @@ function directoryExists(path: string): Effect.Effect<boolean> {
 	);
 }
 
-export function handleMe(services: RequestServices): Effect.Effect<HttpServerResponse.HttpServerResponse> {
-	const { user } = services;
-	return Effect.succeed(
-		json({
-			id: user.id,
-			...(user.name && { name: user.name }),
-			...(user.provider && { provider: user.provider }),
-			...(user.avatarUrl && { avatarUrl: user.avatarUrl }),
-		} satisfies MeResponse),
-	);
-}
-
-/** Model + context info for status displays, reflecting the caller's selection. */
 export function handleConfig(
 	services: RequestServices,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, StoreError> {

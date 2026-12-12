@@ -15,7 +15,6 @@ import type {
 	CreateSessionResponse,
 	FileListResponse,
 	HealthResponse,
-	MeResponse,
 	ModelCatalogResponse,
 	ModelsResponse,
 	OAuthCompleteResponse,
@@ -44,11 +43,6 @@ export class RelayError extends Data.TaggedError("RelayError")<{
 	readonly cause?: unknown;
 }> {}
 
-/** True when the server rejected the request as unauthenticated. */
-export function isUnauthorized(error: RelayError): boolean {
-	return error.status === 401;
-}
-
 function toRelayError(cause: unknown): RelayError {
 	if (cause instanceof RelayApiError) {
 		return new RelayError({ message: cause.message, status: cause.status, cause });
@@ -66,7 +60,6 @@ function tryRelay<A>(run: () => Promise<A>): Effect.Effect<A, RelayError> {
 /** Effect-native wrapper over the Relay REST + SSE client. */
 export interface ApiShape {
 	health(): Effect.Effect<HealthResponse, RelayError>;
-	me(): Effect.Effect<MeResponse, RelayError>;
 	workspace(): Effect.Effect<WorkspaceResponse, RelayError>;
 	getConfig(): Effect.Effect<ConfigResponse, RelayError>;
 	getSettings(): Effect.Effect<SettingsResponse, RelayError>;
@@ -109,7 +102,6 @@ export class Api extends Context.Service<Api, ApiShape>()("relay/Api") {}
 export const ApiLive = (client: RelayClient): Layer.Layer<Api> =>
 	Layer.succeed(Api, {
 		health: () => tryRelay(() => client.health()),
-		me: () => tryRelay(() => client.me()),
 		workspace: () => tryRelay(() => client.workspace()),
 		getConfig: () => tryRelay(() => client.getConfig()),
 		getSettings: () => tryRelay(() => client.getSettings()),

@@ -15,15 +15,6 @@ import { VERSION } from "@vvtxn/relay/version.ts";
 import { causeMessage } from "@vvtxn/relay/core/effect.ts";
 import type { HealthResponse } from "@vvtxn/client/protocol.ts";
 import {
-	handleCallback,
-	handleCliHandoff,
-	handleLocalLogin,
-	handleLocalRegister,
-	handleLogin,
-	handleLogout,
-	handOffBrowserSession,
-} from "./auth-routes.ts";
-import {
 	handleCreateBox,
 	handleGetBox,
 	handleListBoxes,
@@ -42,7 +33,6 @@ import {
 	NotFoundError,
 	PayloadTooLargeError,
 	requestUrl,
-	UnauthorizedError,
 } from "./http.ts";
 import type { RequestServices, ServerServices } from "./services.ts";
 import {
@@ -51,7 +41,6 @@ import {
 	handleListRuns,
 	handleListSessions,
 	handleListWorkspaces,
-	handleMe,
 	handleOpenSession,
 	handleSendMessage,
 } from "./sessions.ts";
@@ -92,7 +81,6 @@ function respond(effect: RouteEffect) {
 			const failure = Cause.findErrorOption(cause);
 			if (Option.isSome(failure)) {
 				const err = failure.value;
-				if (err instanceof UnauthorizedError) return Effect.succeed(error(401, err.message));
 				if (err instanceof BadRequestError) return Effect.succeed(error(400, err.message));
 				if (err instanceof ForbiddenError) return Effect.succeed(error(403, err.message));
 				if (err instanceof NotFoundError) return Effect.succeed(error(404, err.message));
@@ -110,10 +98,7 @@ function health(services: ServerServices): HttpServerResponse.HttpServerResponse
 	return json({
 		status: "ok",
 		version: VERSION,
-		flavor: services.config.flavor,
 		build: services.config.build,
-		authMethods: services.config.authMethods,
-		localSignup: services.config.localSignup,
 	} satisfies HealthResponse);
 }
 
@@ -138,40 +123,6 @@ function originAllowed(services: ServerServices, request: HttpServerRequest.Http
 	return origin === publicOrigin || origin === requestUrl(request).origin;
 }
 
-/**
- * Keep browser traffic on the configured public origin when it arrives through
- * another loopback alias.
- *
- * OAuth handshake cookies are host-only, while GitHub redirects to the callback
- * in `RELAY_PUBLIC_URL`. Starting the flow on `localhost` would store the state
- * and PKCE cookies there, and the callback on `127.0.0.1` would never see them.
- */
-function canonicalLoopbackRedirect(
-	services: ServerServices,
-	request: HttpServerRequest.HttpServerRequest,
-): HttpServerResponse.HttpServerResponse | null {
-	const { config } = services;
-	if (!config.authMethods.includes("github")) return null;
-	if (request.method !== "GET" && request.method !== "HEAD") return null;
-
-	const url = requestUrl(request);
-	let publicUrl: URL;
-	try {
-		publicUrl = new URL(config.publicUrl);
-	} catch {
-		return null;
-	}
-	if (!isLoopbackHost(url.hostname) || !isLoopbackHost(publicUrl.hostname)) return null;
-	if (url.origin === publicUrl.origin) return null;
-
-	// Only browser navigations and the login entrypoint. API clients, asset
-	// requests, and SSE streams stay on whatever origin they used.
-	const accept = Option.getOrUndefined(HttpHeaders.get(request.headers, "accept")) ?? "";
-	if (url.pathname !== "/api/auth/login" && !accept.includes("text/html")) return null;
-
-	return HttpServerResponse.redirect(`${publicUrl.origin}${url.pathname}${url.search}`);
-}
-
 /** Rejects cross-origin state-changing requests (all routes here live under /api). */
 function withCsrf(services: ServerServices, effect: RouteEffect): RouteEffect {
 	return Effect.gen(function* () {
@@ -183,25 +134,18 @@ function withCsrf(services: ServerServices, effect: RouteEffect): RouteEffect {
 	});
 }
 
-/** Resolves the caller for this request (401 when unauthenticated) and runs the handler. */
+/** Runs a handler as the single local user, guarded to loopback requests. */
 function authenticated(services: ServerServices, build: (services: RequestServices) => RouteEffect): RouteEffect {
 	return withCsrf(
 		services,
 		Effect.gen(function* () {
 			const request = yield* HttpServerRequest.HttpServerRequest;
-			// A loopback-bound server that offers no GitHub auth exists for this
-			// machine only; reject foreign Host headers so a DNS-rebinding page
-			// cannot drive the agent through 127.0.0.1.
-			if (
-				isLoopbackHost(services.config.hostname) &&
-				!services.config.authMethods.includes("github") &&
-				!isLoopbackHost(requestUrl(request).hostname)
-			) {
+			// Relay exists for this machine only; reject foreign Host headers so a
+			// DNS-rebinding page cannot drive the agent through 127.0.0.1.
+			if (!isLoopbackHost(requestUrl(request).hostname)) {
 				return error(403, "This Relay server only accepts loopback requests");
 			}
-			const user = yield* resolveRequestUser(services, request);
-			if (!user) return error(401, "Unauthorized");
-			yield* handOffBrowserSession(services, request).pipe(Effect.catchCause(() => Effect.void));
+			const user = yield* resolveRequestUser(services);
 			return yield* build({ ...services, user });
 		}),
 	);
@@ -306,86 +250,10 @@ export function createAppLayer(services: ServerServices) {
 				spa: true,
 			});
 
-			// Cloud OAuth cookies are host-only. Send browser traffic that reaches
-			// us through another loopback alias to the configured public origin.
-			yield* router.addGlobalMiddleware((handler) =>
-				Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest;
-					const redirect = canonicalLoopbackRedirect(services, request);
-					if (redirect) return redirect;
-					return yield* handler;
-				}),
-			);
-
-			// Health is always public. Each enabled method mounts its own sign-in
-			// routes; logout is shared because it simply revokes the caller's
-			// session, whichever method issued it.
+			// Health is public; every other route runs as the single local user.
 			yield* router.add("GET", "/api/health", respond(Effect.succeed(health(services))));
-			if (services.config.authMethods.includes("github")) {
-				yield* router.add(
-					"GET",
-					"/api/auth/login",
-					respond(
-						withCsrf(
-							services,
-							withRequest((request) => handleLogin(services, request)),
-						),
-					),
-				);
-				yield* router.add(
-					"GET",
-					"/api/auth/callback",
-					respond(
-						withCsrf(
-							services,
-							withRequest((request) => handleCallback(services, request)),
-						),
-					),
-				);
-			}
-			if (services.config.authMethods.includes("local")) {
-				yield* router.add(
-					"POST",
-					"/api/auth/local/login",
-					respond(
-						withCsrf(
-							services,
-							withRequest((request) => handleLocalLogin(services, request)),
-						),
-					),
-				);
-				yield* router.add(
-					"POST",
-					"/api/auth/local/register",
-					respond(
-						withCsrf(
-							services,
-							withRequest((request) => handleLocalRegister(services, request)),
-						),
-					),
-				);
-			}
-			yield* router.add(
-				"POST",
-				"/api/auth/logout",
-				respond(
-					withCsrf(
-						services,
-						withRequest((request) => handleLogout(services, request)),
-					),
-				),
-			);
-			// Browser → CLI handoff. Public in the route table because it resolves
-			// the caller itself and needs to redirect unauthenticated browsers to
-			// the sign-in panel instead of returning JSON 401.
-			yield* router.add(
-				"GET",
-				"/api/auth/cli",
-				respond(withRequest((request) => handleCliHandoff(services, request))),
-			);
 
-			// Account and settings
-			yield* router.add("GET", "/api/me", respond(authenticated(services, (rs) => handleMe(rs))));
+			// Settings
 			yield* router.add("GET", "/api/config", respond(authenticated(services, (rs) => handleConfig(rs))));
 			yield* router.add("GET", "/api/settings", respond(authenticated(services, (rs) => handleGetSettings(rs))));
 			yield* router.add(

@@ -8,7 +8,7 @@ import { readStoredServerUrl } from "./storage.ts";
  * so credential-bearing requests flow without changing API call sites.
  */
 function browserFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-	return fetch(input, { ...init, credentials: "include" });
+	return fetch(input, init);
 }
 
 export const serverUrl = readStoredServerUrl();

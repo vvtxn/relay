@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { abbreviateHome, expandHome } from "@vvtxn/relay/core/display.ts";
 import { homeDir } from "@vvtxn/relay/core/paths.ts";
 import type { RelayClient } from "@vvtxn/client/client.ts";
-import { ensureAuthenticated, ensureServer, readState } from "./server.ts";
+import { ensureServer, readState } from "./server.ts";
 import { createClient } from "./client.ts";
 
 function usage(): void {
@@ -44,7 +44,6 @@ function display(path: string): string {
 async function withClient<T>(fn: (client: RelayClient) => Promise<T>): Promise<T> {
 	const state = await ensureServer({ cwd: process.cwd() });
 	process.env.RELAY_SERVER_URL = state.url;
-	await ensureAuthenticated(state);
 	return await fn(createClient(state.url));
 }
 

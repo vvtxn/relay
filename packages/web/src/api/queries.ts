@@ -3,13 +3,6 @@ import { Effect } from "effect";
 import { runApi } from "./runtime.ts";
 import { queryKeys } from "./query-client.ts";
 
-export const meQuery = queryOptions({
-	queryKey: queryKeys.me,
-	queryFn: () => runApi((api) => api.me()),
-	staleTime: Infinity,
-	gcTime: Infinity,
-});
-
 export const configQuery = queryOptions({
 	queryKey: queryKeys.config,
 	queryFn: () => runApi((api) => api.getConfig()),

@@ -123,9 +123,9 @@ export function settingsPresets(config: ServerConfig): LlmPreset[] {
 	];
 }
 
-/** Custom endpoints are a local-mode feature unless an admin opts in. */
+/** Custom endpoints are enabled on this single-user local server. */
 export function canUseCustomEndpoint(config: ServerConfig): boolean {
-	return config.flavor === "local" || config.allowCustomLlm;
+	return config.allowCustomLlm;
 }
 
 export interface CustomEndpoint {
@@ -156,9 +156,8 @@ export function validateCustomEndpoint(
 		return "Base URL must be an absolute URL";
 	}
 	const loopback = isLoopbackHost(url.hostname);
-	// Plain http is a local-development convenience only. A cloud deployment
-	// that opts into custom endpoints still requires https.
-	const allowHttp = config.flavor === "local" && loopback;
+	// Plain http is a local convenience: it is accepted only for loopback hosts.
+	const allowHttp = loopback;
 	if (url.protocol !== "https:" && !(url.protocol === "http:" && allowHttp)) {
 		return "Base URL must use https (http is only allowed for local loopback hosts)";
 	}

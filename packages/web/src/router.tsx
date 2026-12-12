@@ -8,11 +8,9 @@ import {
 	redirect,
 } from "@tanstack/solid-router";
 import { decodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
-import { RelayError } from "@vvtxn/client/services.ts";
 import { queryClient } from "#/api/query-client.ts";
 import {
 	configQuery,
-	meQuery,
 	modelCatalogQuery,
 	sessionQuery,
 	sessionsQuery,
@@ -27,7 +25,7 @@ import { WorkspacePage } from "#/pages/WorkspacePage.tsx";
 
 /**
  * The chat surface carries the markdown lexer and message rendering. Loading it
- * lazily keeps that weight out of the boot/overview/login chunk; the router's
+ * lazily keeps that weight out of the boot/overview chunk; the router's
  * `intent` preloading fetches it on link hover, and the route loader still
  * commits only once it is ready.
  */
@@ -36,13 +34,12 @@ const SessionPage = lazyRouteComponent(() => import("#/pages/SessionPage.tsx"), 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
 /**
- * Warm every query the settings panel reads (identity, per-user settings, and
- * the Models tab's catalog) before either settings route commits, so the
- * panel never suspends into its fallback on navigation.
+ * Warm every query the settings panel reads (per-user settings and the Models
+ * tab's catalog) before either settings route commits, so the panel never
+ * suspends into its fallback on navigation.
  */
 async function warmSettingsRoute(): Promise<void> {
 	await Promise.allSettled([
-		queryClient.ensureQueryData(meQuery),
 		queryClient.ensureQueryData(settingsQuery),
 		queryClient.ensureQueryData(modelCatalogQuery),
 	]);
@@ -66,7 +63,6 @@ const workspaceRoute = createRoute({
 			// hover, so a workspace opens without a loading flash. Failures settle
 			// into the page's own error states rather than the router's.
 			await Promise.allSettled([
-				queryClient.ensureQueryData(meQuery),
 				queryClient.ensureQueryData(configQuery),
 				queryClient.ensureQueryData(workspaceQuery),
 				queryClient.ensureQueryData(workspacesQuery),
@@ -98,7 +94,6 @@ const sessionRoute = createRoute({
 			// polling refetches, or popover first-opens cannot flash the boot
 			// screen mid-transition.
 			const shell = Promise.allSettled([
-				queryClient.ensureQueryData(meQuery),
 				queryClient.ensureQueryData(configQuery),
 				queryClient.ensureQueryData(workspaceQuery),
 				queryClient.ensureQueryData(workspacesQuery),
@@ -114,12 +109,10 @@ const sessionRoute = createRoute({
 				}
 				return session;
 			} catch (error) {
-				// Only a genuinely lost credential bounces through boot. When a
-				// snapshot exists, keep rendering it: a transient refetch failure
-				// must not eject the user (or an open settings overlay) to the root.
+				// Keep a cached snapshot on transient refetch failures: a blip must
+				// not eject the user (or an open settings overlay) to the root.
 				const cached = queryClient.getQueryData(query.queryKey);
 				if (cached) return cached;
-				if (error instanceof RelayError && error.status === 401) throw redirect({ to: "/" });
 				throw error;
 			}
 		},

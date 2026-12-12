@@ -11,13 +11,10 @@ server/
 ├── mod.ts           # Public exports (startServer, createServices, handleRequest, RunManager)
 ├── main.ts          # startServer(): config from env → createServices → HttpRouter.serve + Layer.launch
 ├── entry.ts         # Direct executable entry; imports main.ts so importing it has no side effects
-├── config.ts        # serverConfigFromEnv: port, host, LLM key/model, local/Turso DB, auth, static dir
+├── config.ts        # serverConfigFromEnv: port, LLM key/model, SQLite DB, boxes, static dir
 ├── services.ts      # ServerServices + serverLayer — the composition seam
-├── router.ts        # HttpRouter app: routes, CSRF/auth guards, error mapping, SPA fallback, handleRequest
-├── identity.ts      # Per-request user resolution (cookie/bearer session)
-├── auth-routes.ts   # /api/auth/login|callback|logout (GitHub OAuth)
-├── github-oauth.ts  # GitHub authorize/token/profile calls + PKCE (promise-based fetch leaf)
-├── cookies.ts       # Cookie serialization helpers
+├── router.ts        # HttpRouter app: routes, CSRF/Host guards, error mapping, SPA fallback, handleRequest
+├── identity.ts      # Resolves every request to the single seeded local user
 ├── http.ts          # json()/error() helpers, requestUrl, readJsonBody, HTTP error classes
 ├── sessions.ts      # /api/me, /api/config, session CRUD, message submission, /api/runs
 ├── run.ts           # RunManager: one fiber per run, SSE fan-out, box/host execution
@@ -45,12 +42,11 @@ server/
 
 `serverLayer(config)` composes tagged services (`Config`, `Database`, the stores, `Boxes`, `Workspaces`, `Runs`) as
 Effect Layers; acquisition is sequential (config → database → stores → workspaces → RunManager) and the store layer
-awaits each schema `ready` in order
-(`users` backs the `auth_sessions` foreign key, so that schema is created first). `UserSettings` is built by
+awaits each schema `ready` in order (`users` backs the settings foreign key, so that schema is created first).
+`UserSettings` is built by
 `createUserSettingsStore`: the file backend or the encrypted database store. `createServices(config)` materializes
 the bundle once for `main.ts`. The shared `Database` client is the libSQL
-driver in both modes: a `file:` URL opens embedded SQLite, a `libsql://` URL talks to Turso. `main.ts` closes it on
-SIGTERM/SIGINT so SQLite checkpoints its WAL.
+driver against one embedded SQLite file. `main.ts` closes it on SIGTERM/SIGINT so SQLite checkpoints its WAL.
 
 ### HTTP (`router.ts`, `main.ts`)
 
@@ -83,9 +79,9 @@ Owns active runs, one per session:
   the host against it; `sandbox.ts` leases a box lazily on the first bash/browser call and pins that lease until the run
   finalizer, so services and browser checks share one VM. A run with no sandbox tool never holds a box. The original
   checkout is never modified; the agent commits and pushes to `main` from the workspace using git/gh (no pull requests),
-  after the user green-lights the push with proof of work shown in the session. Local mode, and cloud mode bound to
-  loopback, mirror the host's `gh auth token` into the box's secret environment (the guest sees a placeholder
-  substituted only for the allowed git host); a network-exposed server never reads the host login. The token is
+  after the user green-lights the push with proof of work shown in the session. The server mirrors the host's
+  `gh auth token` into the box's secret environment (the guest sees a placeholder
+  substituted only for the allowed git host). The token is
   re-read per lease, so `gh auth login` applies without a restart, and `main.ts` warns at startup when no git
   credential is available. SSH remotes are rewritten to HTTPS inside the clone so the token-based askpass helper
   works. A changed secret set recreates pooled VMs on their next lease.
@@ -123,7 +119,7 @@ sessions created in-process are not yet visible to `store.open()`; all session r
 are safe.
 
 The database store keeps at most `RELAY_MAX_SESSIONS_PER_WORKSPACE` sessions per owner/workspace. `0` means unlimited
-(the local default); Turso deployments default to 10. When a user message is persisted with a finite limit, the
+(the default). When a user message is persisted with a finite limit, the
 insert/update and the delete of older sessions plus their entries run in one atomic batch. `pruneAll()` trims
 pre-existing overflow on startup, before any runs are active. `DatabaseSessionStore.onPruned` reports removed session
 ids; `createServices` wires it to `workspaces.removeSessions` so pruned threads do not keep workspace clones alive.
@@ -131,9 +127,9 @@ Active runs are never removed.
 
 The per-session project cwd comes from the client (CLI sends its terminal cwd); the durable session workspace is
 created lazily under `RELAY_SESSION_WORKSPACE_ROOT` and mounted into the project's box pool. File tools are confined to
-that workspace; bash is not (documented in relay core AGENTS.md). Local mode and a loopback-bound cloud server read
+that workspace; bash is not (documented in relay core AGENTS.md). The server reads
 `gh auth token` for the project's origin host, re-resolved on every lease so the box can push `main`;
-`RELAY_BOX_GITHUB_TOKEN` overrides it, and a network-exposed server never reads the host's login.
+`RELAY_BOX_GITHUB_TOKEN` overrides it.
 
 Workspace creation and registration run through `validateWorkspacePath` (core): the path must be an absolute, existing
 directory whose canonical (symlink-resolved) path sits within `config.workspaceRoots`. `handleCreateSession` stores the
@@ -145,36 +141,15 @@ their first message, `handleCreateSession` reuses an idle empty session from the
 one, unless the request sets `forceNew` or the empty session already has a live subscriber. `RunManager` re-validates
 the cwd before every run.
 
-### Auth
+### Identity
 
-A server offers one or both sign-in methods; `ServerConfig.authMethods` lists them and `/api/health` advertises them.
+Relay is single-user and loopback-only. `createServices()` seeds one stable local identity through `DatabaseUserStore` and
+returns it as `localUser`; `resolveRequestUser` (`identity.ts`) returns that user for every request. There are no
+accounts, cookies, bearer tokens, or `/api/auth/*` routes.
 
-- **Local accounts** — username/password accounts stored in `local_credentials` (scrypt hashes + per-account salt) and
-  mapped through the normal user store. Default on for a loopback server in local mode or without GitHub credentials;
-  when GitHub is configured, GitHub is the loopback default identity and `RELAY_LOCAL_AUTH=1` offers both. A shared
-  host always opts in with `RELAY_LOCAL_AUTH=1`; self-signup is `RELAY_LOCAL_SIGNUP` (default on for loopback, off
-  elsewhere). Routes: `POST /api/auth/local/login` and `POST /api/auth/local/register`.
-- **Loopback auto-auth** — the server seeds a stable `local` identity through the user store; a tokenless request whose
-  `Host` is loopback resolves to it without a login when local auth is enabled. A token always wins, so a signed-in
-  local account applies even on the operator's machine. A loopback-bound server with no GitHub method rejects
-  non-loopback `Host` headers (DNS-rebinding guard).
-- **GitHub** — the browser completes a **GitHub App** code + PKCE flow; the server maps the profile through
-  `GitHubAuthProvider` → `DatabaseUserStore`. Enabled whenever the App credentials are set, in either backend.
-- **Sessions** — both methods mint the same opaque `relay_cloud_session` token (hashed at rest in `auth_sessions`).
-  Non-browser clients send `Authorization: Bearer <token>`. `GET /api/auth/cli?port&state` is the browser → CLI
-  handoff: it resolves the caller (redirecting unauthenticated browsers to `/?returnTo=…`), mints a token, and
-  redirects to the CLI's loopback listener; `&force=github` bypasses an existing session/auto-auth and starts the
-  GitHub flow so `relay login` never silently adopts the auto-seeded local user. Loopback servers also write
-  `~/.relay/session.json` directly on login.
-  Browser requests that arrive through a loopback alias other than the one in `RELAY_PUBLIC_URL` (for example
-  `localhost` instead of `127.0.0.1`) are redirected to the public origin before OAuth starts: the handshake cookies
-  are host-only, while GitHub redirects to the configured callback origin.
-
-`createServices()` returns long-lived services with `localUser` resolved when local auth is enabled (null otherwise) and
-`localCredentials` for the account store.
-`handleRequest` resolves the caller per request (`resolveRequestUser` in `identity.ts`) and passes
-`RequestServices = ServerServices & { user }` to handlers. `/api/health` and `/api/auth/*` are public; every other
-`/api/*` route returns 401 when unauthenticated.
+`authenticated()` in the router rejects requests whose `Host` is not loopback (DNS-rebinding guard) and enforces the CSRF
+origin check. It passes `RequestServices = ServerServices & { user }` to handlers. `/api/health` is public; every other
+`/api/*` route runs as the local user.
 
 ### LLM selection
 
@@ -220,8 +195,8 @@ id into the main and subagent loops. Requests also carry `User-Agent: relay/<ver
 
 ### Background state
 
-When the CLI supervisor starts the server it sets `RELAY_STATE_FILE` to the mode-specific path
-(`~/.relay/server-local.json` or `server-cloud.json`, plus a `-dev` suffix for source runs); once the listener is
+When the CLI supervisor starts the server it sets `RELAY_STATE_FILE` to the build-specific path
+(`~/.relay/server.json`, or `server-dev.json` for source runs); once the listener is
 bound `main.ts` writes `{ url, port, pid, cwd, webUrl }` (mode `0600`, write-then-rename so readers never see a
 partial file) so `relay stop`/`relay status` can find it. A plain `relay serve` leaves no state behind.
 
@@ -233,15 +208,8 @@ starting": it adopts a healthy winner, otherwise it reports the bind error. The 
 
 | Endpoint                     | Method | Purpose                                               |
 | ---------------------------- | ------ | ----------------------------------------------------- |
-| `/api/health`                | GET    | Liveness + version + flavor + build + auth methods      |
-| `/api/auth/login`            | GET    | Begin GitHub OAuth (redirect)                         |
-| `/api/auth/callback`         | GET    | GitHub OAuth callback                                 |
-| `/api/auth/local/login`      | POST   | Local username/password sign-in                       |
-| `/api/auth/local/register`   | POST   | Create a local account (when sign-up is enabled)      |
-| `/api/auth/cli`              | GET    | Browser → CLI handoff; redirects a session to the CLI's loopback listener |
-| `/api/auth/logout`           | POST   | Revoke the session + clear the cookie                 |
-| `/api/me`                    | GET    | Authenticated user                                    |
-| `/api/config`                | GET    | Effective model + context window for the caller       |
+| `/api/health`                | GET    | Liveness + version + build                            |
+| `/api/config`                | GET    | Effective model + context window                      |
 | `/api/settings`              | GET    | Per-user default selection + connection status        |
 | `/api/settings`              | PUT    | Save the caller's default provider/model/key          |
 | `/api/models`                | GET    | Model picker options (all connections, or `?preset=`) |
@@ -285,26 +253,12 @@ summary when boxes are enabled.
   `LLM_MAX_COMPLETION_TOKENS`. `LLM_MODEL` is required for Anthropic; the base URL defaults to
   `https://api.anthropic.com/v1` (OpenAI keeps `https://openrouter.ai/api/v1`). These are the "Server default"
   selection; users can override provider/model in Settings.
-- `RELAY_LLM_ALLOW_CUSTOM=1` enables user-supplied base URLs outside local mode (SSRF surface; local defaults to on).
-- Flavor: `RELAY_FLAVOR=cloud|local` (default cloud; set by the package scripts). Cloud selects the Turso backend;
-  local selects SQLite. Both can offer GitHub and local-account sign-in.
+- `RELAY_LLM_ALLOW_CUSTOM=1` enables user-supplied base URLs (SSRF surface; defaults to on for this single-user server).
 - Env profile: `RELAY_ENV=dev|prod` (default: the build) selects which `.env.<profile>` the launchers load; the server
   itself only reads the resulting process environment. Startup prints `Environment: <profile>`.
-- GitHub auth: enabled by `GITHUB_APP_CLIENT_ID` + `GITHUB_APP_CLIENT_SECRET` (required for a non-loopback host that
-  offers GitHub sign-in). `TURSO_DB_URL` + `TURSO_DB_TOKEN` are required by the cloud backend.
-- Local auth: default on for loopback in local mode or when GitHub is not configured; with GitHub credentials it is off
-  on loopback unless `RELAY_LOCAL_AUTH=1`. A non-loopback host always requires `RELAY_LOCAL_AUTH=1`, and
-  `RELAY_LOCAL_SIGNUP=1` lets visitors create accounts (default on for loopback, off elsewhere).
-- Local: `RELAY_DB_PATH` (default `RELAY_DATA_DIR/relay.db`).
-- `RELAY_PUBLIC_URL` (OAuth callback base), `AUTH_SESSION_TTL_DAYS` (default 30)
-- Hardening: `RELAY_PUBLIC_URL` (HTTPS), `AUTH_ALLOWED_GITHUB`, and `RELAY_WORKSPACE_ROOTS`; a loopback server allows
-  any directory, a non-loopback server defaults to the server user's home, `*` allows any directory. The public URL
-  and workspace roots are required for a non-loopback host, and `*` is rejected; a non-loopback host with GitHub auth
-  also requires `AUTH_ALLOWED_GITHUB`.
-- `RELAY_PORT` (default 7433 for the installed binary, 7444 for source runs), `RELAY_HOST` (default 127.0.0.1),
-  `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`
-- `RELAY_MAX_SESSIONS_PER_WORKSPACE`: persisted sessions kept per owner/workspace; `0` = unlimited (local default),
-  cloud default is 10
+- Local database: `RELAY_DB_PATH` (default `RELAY_DATA_DIR/relay.db`).
+- `RELAY_PORT` (default 7433 for the installed binary, 7444 for source runs), `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`.
+- `RELAY_MAX_SESSIONS_PER_WORKSPACE`: persisted sessions kept per owner/workspace; `0` = unlimited (the default).
 - Settings storage: `RELAY_SETTINGS_STORE` (`file` default, or `database`), `RELAY_DATA_DIR` (default `~/.relay`),
   `RELAY_SECRET_KEY` / `RELAY_SECRET_KEY_FILE` (master key; required with the database backend)
 - Boxes (on by default; `RELAY_BOX=0` selects unsandboxed host execution with a startup warning):
@@ -318,8 +272,7 @@ summary when boxes are enabled.
 ## Running
 
 ```bash
-pnpm relay serve        # foreground cloud server
-pnpm relay:local serve  # foreground local server
+pnpm relay serve        # foreground local server
 ```
 
 ## Task Completion Checklist

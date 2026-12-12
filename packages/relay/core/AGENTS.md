@@ -21,17 +21,13 @@ core/
 ├── effect.ts             # Shared Effect helpers: attempt, causeMessage, StoreError, storeEffect
 ├── env.ts                # scrubbedAgentEnv(): credential-free environment for tool subprocesses
 ├── env-file.ts           # RELAY_ENV profile + `.env.<env>` / shared `.env` loading (dev vs prod)
-├── database.ts           # Shared libSQL client factory (local file or Turso) used by every store
-├── auth/                 # Identity + sessions
-│   ├── types.ts          # AuthIdentity, AuthenticatedUser, AuthProvider, UserStore, UserDirectory
-│   ├── github.ts         # GitHubAuthProvider (profile → identity)
-│   ├── local.ts          # LocalAuthProvider + local account credentials (scrypt)
-│   ├── db.ts             # DatabaseUserStore: provider identity → user, profile columns
-│   ├── sessions.ts       # DatabaseAuthSessionStore: opaque hashed session tokens
+├── database.ts           # Shared libSQL client factory (embedded SQLite file) used by every store
+├── auth/                 # Local identity + settings
+│   ├── types.ts          # AuthIdentity, AuthenticatedUser, UserStore, UserDirectory
+│   ├── db.ts             # DatabaseUserStore: seeds/resolves the single local user
 │   ├── settings.ts       # UserSettingsStore contract + DatabaseUserSettingsStore (encrypted keys)
 │   ├── settings-file.ts  # FileUserSettingsStore: per-user encrypted files (the default backend)
-│   ├── secret.ts         # AES-GCM SecretCipher, master-key parsing/generation, owner-bound AAD
-│   └── service.ts        # authenticate(): provider + user store → AuthenticatedUser
+│   └── secret.ts         # AES-GCM SecretCipher, master-key parsing/generation, owner-bound AAD
 ├── prompts.ts            # buildSystemPrompt(): compact identity, rules, workspace/safety context
 ├── system-prompt.ts      # SYSTEM_PROMPT default; re-exports the builder
 ├── skills.ts             # Skill discovery (.relay/skills, compat dirs, HTTP catalogs) + advertisement
@@ -240,10 +236,8 @@ Skills are reusable Markdown instruction bundles, advertised to the model as a c
   thread's model switch survives a server restart. A `model_change` transcript entry records each switch; it is skipped
   when converting entries to provider messages and rendered as a system notice by clients.
 - Session ownership and workspace are explicit in `SessionScope`.
-- `authenticate()` and the auth store interfaces (`UserStore`, `UserDirectory`, `AuthSessionStore`,
-  `LocalCredentialsStore`, `UserSettingsStore`)
-  follow the same contract; `ready` is an Effect on every store. Local account passwords are scrypt-hashed with a
-  per-account salt in `local_credentials`; `LocalAuthProvider` verifies them through a promise seam.
+- The user store (`UserStore`, `UserDirectory`) seeds one stable local identity and resolves it for every request;
+  `UserSettingsStore` keeps per-user LLM credentials. `ready` is an Effect on every store.
 - `UserSettingsStore` (auth/settings*.ts) owns the default selection plus **per-preset credentials**: API keys or
   OAuth tokens, encrypted at rest (AES-256-GCM under a master key, owner-bound AAD), local files by default, database
   optional. `getCredential(userId, preset)` is the plaintext path; status reads expose only masked hints/expiry.
@@ -270,7 +264,7 @@ These remain promise-based IO helpers (wrapped with `attempt` at Effect call sit
 ## Dependencies
 
 - `effect` (v4) — the agent runtime (streams, retries, tool execution, store contracts)
-- `@libsql/client` — one libSQL client for both embedded local files and remote Turso databases
+- `@libsql/client` — the libSQL driver against one embedded SQLite file
 
 ## Task Completion Checklist
 

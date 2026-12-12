@@ -55,7 +55,7 @@ export type {
 	WorkspaceSummary,
 } from "./sessions/index.ts";
 
-export { createDatabaseClient, normalizeDatabaseUrl } from "./database.ts";
+export { createDatabaseClient } from "./database.ts";
 export type { DatabaseClient, DatabaseCredentials } from "./database.ts";
 
 export { DatabaseUserStore } from "./auth/db.ts";
@@ -88,12 +88,6 @@ export {
 	parseMasterKey,
 	userSettingsAad,
 } from "./auth/secret.ts";
-export { GitHubAuthProvider } from "./auth/github.ts";
-export { DatabaseLocalCredentialsStore, LOCAL_SUBJECT, LocalAuthProvider } from "./auth/local.ts";
-export type { LocalAccount, LocalCredentialsStore, LocalLoginInput, NewLocalAccount } from "./auth/local.ts";
-export { DatabaseAuthSessionStore } from "./auth/sessions.ts";
-export { clearStoredSession, readStoredSession, writeStoredSession } from "./auth/session-file.ts";
-export { authenticate } from "./auth/service.ts";
 export type { SecretCipher } from "./auth/secret.ts";
 export type {
 	ApiKeyCredential,
@@ -117,10 +111,7 @@ export type {
 	LlmSelection,
 	ResolvedLlm,
 } from "./llm-presets.ts";
-export type { GitHubProfile } from "./auth/github.ts";
-export type { AuthSession, AuthSessionStore } from "./auth/sessions.ts";
-export type { StoredSession } from "./auth/session-file.ts";
-export type { AuthenticatedUser, AuthIdentity, AuthProvider, UserDirectory, UserStore } from "./auth/types.ts";
+export type { AuthenticatedUser, AuthIdentity, UserDirectory, UserStore } from "./auth/types.ts";
 
 export { scrubbedAgentEnv } from "./env.ts";
 

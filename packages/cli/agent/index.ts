@@ -2,9 +2,7 @@ import { startServer } from "@vvtxn/server/main.ts";
 import { VERSION } from "@vvtxn/relay/version.ts";
 import { createClient } from "./client.ts";
 import { resolveWorkspacePath, type ThemeMode } from "./config.ts";
-import { ensureApiKey, ensureAuthenticated, ensureServer, printStatus, runWeb, stopServer } from "./server.ts";
-import { runConnectCommand, runLoginCommand, runLogoutCommand } from "./auth.ts";
-import { runSetupCommand } from "./setup.ts";
+import { ensureApiKey, ensureServer, printStatus, runWeb, stopServer } from "./server.ts";
 import { runRemoveCommand } from "./remove.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
 import { prepareGraphics } from "./graphics.ts";
@@ -70,18 +68,6 @@ try {
 		case "status":
 			await printStatus();
 			break;
-		case "login":
-			await runLoginCommand(args.slice(1));
-			break;
-		case "logout":
-			await runLogoutCommand();
-			break;
-		case "connect":
-			await runConnectCommand(args.slice(1));
-			break;
-		case "setup":
-			await runSetupCommand(args.slice(1));
-			break;
 		case "remove":
 			await runRemoveCommand(args.slice(1));
 			break;
@@ -107,7 +93,6 @@ try {
 			const state = await ensureServer({ cwd: process.cwd() });
 			process.env.RELAY_SERVER_URL = state.url;
 			if (flags.resume) process.env.RELAY_CLI_RESUME = "1";
-			await ensureAuthenticated(state);
 			// `--workspace` scopes the TUI to another directory: the server
 			// validates and registers it, and its canonical path becomes the
 			// scope for every session the TUI creates or lists.

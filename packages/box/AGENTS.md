@@ -68,7 +68,7 @@ The prepared image embeds Node 26, pnpm, Playwright + Chromium and its ffmpeg re
 ripgrep, and build/database tooling. When this image is active the runtime prompt requires real-browser verification of rendered UI changes; the
 agent should use the `browser` tool / embedded browsers, never run `playwright install`, and never add probe `.mjs`
 files to the repository. Verify box behavior end-to-end with
-`pnpm relay:local` (boxes are on by default) when KVM is available. Stress the real runtime: create/exec, live
+`pnpm relay` (boxes are on by default) when KVM is available. Stress the real runtime: create/exec, live
 resize, pause/resume, stop, retention cleanup, and reconcile after a server restart. Set `RELAY_BOX=0` for the
 unsandboxed host path (development only; the server logs a warning).
 

@@ -23,12 +23,11 @@ web/
     │   ├── storage.ts     # localStorage helpers (server URL, cwd, session id)
     │   ├── runtime.ts     # ManagedRuntime over @vvtxn/client's appLayer + runApi/fork/interrupt helpers
     │   ├── query-client.ts# QueryClient + query key helpers
-    │   ├── queries.ts     # queryOptions for me/config/workspace/workspaces/sessions/session/files/models catalog
+    │   ├── queries.ts     # queryOptions for config/workspace/workspaces/sessions/session/files/models catalog
     │   ├── mutations.ts   # createSession/sendMessage/cancel/register/unregister/connections/OAuth (Effect-backed)
     │   ├── open-chat.ts   # startChat()/startChatWithMessage(): create + seed a session, return its id
     │   ├── workspaces.ts  # addWorkspace(): validate + register + invalidate
-    │   └── bootstrap.ts   # Effect program: health → me → config + workspace picker (no session)
-    ├── auth/auth.ts       # OAuth seam: login/logout URLs, redirect helpers
+    │   └── bootstrap.ts   # Effect program: health → config + workspace picker (no session)
     ├── state/
     │   ├── session.ts     # Live stream store (survives navigation) + reconnect fiber + query invalidation
     │   ├── workspace.ts   # Workspace path helpers + last-visited memory (route-derived active workspace)
@@ -39,7 +38,7 @@ web/
     │   ├── OverviewPage.tsx # Root command hub: hero composer, continue card + recent threads, workspace cards
     │   ├── WorkspacePage.tsx# One workspace's threads; new chat; missing/unknown states
     │   ├── SessionPage.tsx# Hydrates session, starts stream, composes the shell
-    │   └── SettingsPage.tsx # Account + appearance + connections + default model; overlay and standalone
+    │   └── SettingsPage.tsx # Appearance + connections + default model; overlay and standalone
     └── components/
         ├── AppShell.tsx        # Shared sidebar + main-pane frame for all pages
         ├── Sidebar.tsx         # Workspace switcher, session list, new chat
@@ -53,9 +52,9 @@ web/
         ├── DiffModal.tsx       # Review modal (native dialog, showModal) for one edit/write diff, scrollable
         ├── Composer.tsx        # Textarea + @-mention picker + model selector + send/stop
         ├── ModelSelector.tsx   # Thread model popover grouped by connected subscription
-        ├── StatusBar.tsx       # Branch, box, cost, user, sign out
+        ├── StatusBar.tsx       # Branch, box, cost
         ├── RelayAnimation.tsx  # Decorative canvas signal orb (theme-aware, reduced-motion aware)
-        └── BootScreen.tsx      # Loading / error / login screens
+        └── BootScreen.tsx      # Loading / error screens
 ```
 
 ## Key Concepts
@@ -110,23 +109,15 @@ reads a lazily-enabled query must follow one of these patterns — or warm the q
 
 ### Boot flow
 
-`api/bootstrap.ts` is an Effect program: health-check (`Cannot reach the Relay server at ...`), load identity, then fetch
+`api/bootstrap.ts` is an Effect program: health-check (`Cannot reach the Relay server at ...`), then fetch
 config + the default workspace + the workspace picker in parallel. It never creates or opens a session. `OverviewPage`
-runs it via `createResource`, seeds the Query cache, and renders the root overview; an unauthenticated result renders
-`LoginScreen`.
+runs it via `createResource`, seeds the Query cache, and renders the root overview.
 
-### Auth (GitHub + local accounts)
+### Identity
 
-`api/client.ts` sends `credentials: "include"` on every request so the session cookie flows automatically. `bootstrap`
-treats a 401 as a first-class `{ kind: "unauthenticated", health }` outcome; `OverviewPage` renders `LoginScreen` with
-the methods advertised by `/api/health` (`authMethods`, `localSignup`). GitHub renders a "Continue with GitHub" redirect
-to `/api/auth/login`; local renders a username/password form posting to `/api/auth/local/login`, plus a "Create a local
-account" form when sign-up is enabled. After success the boot resource refetches (or the browser follows `?returnTo=`,
-which is how the CLI handoff completes). A `?returnTo=` target is validated same-origin and forwarded by the panel or,
-when already signed in, by the overview. The session route's loader redirects
-to `/` for a missing, foreign, or unauthorized session (the page keeps a redirect effect as a backstop). `auth/auth.ts`
-centralizes the login/logout URLs and the local sign-in helpers (`VITE_RELAY_LOGIN_URL` / `VITE_RELAY_LOGOUT_URL`,
-defaulting to `/api/auth/*`). `MeResponse.avatarUrl` is shown in the status bar and sidebar.
+There is no sign-in UI or auth state: the server resolves every request to the machine's single local identity, so the
+app boots straight into the overview and every API call is unauthenticated from the browser's point of view. Route
+loaders never redirect on 401; genuine connectivity failures render `BootError` in place.
 
 ### Theming
 
@@ -143,14 +134,13 @@ same font via `relay fonts install` — see `packages/relay/assets/fonts/README.
 
 ### Settings (`/s/:sessionId/settings` and `/settings`)
 
-`pages/SettingsPage.tsx` renders one auth-guarded `SettingsPanel` with two tabs: **General** (Account identity and
-Appearance palette cards) and **Models** (Connections full width, Default model, and the advanced custom-endpoint
-form). A fresh account with no connections lands on Models; everyone else starts on General. General stacks Appearance
-below Account; Models is a responsive two-column grid (one column below 980px), where Connections spans the width and
-its provider cards share a height with bottom-aligned actions. Sections are self-contained components that read the
-shared TanStack queries. Both settings route loaders — and the sidebar chip's hover/focus — warm identity, settings, and
-model-catalog queries, so the panel paints without its Suspense fallback; that fallback is a progress bar rather than a
-text placeholder.
+`pages/SettingsPage.tsx` renders one `SettingsPanel` with tabs: **General** (Appearance palette cards) and **Models**
+(Connections full width, Default model, and the advanced custom-endpoint form). A fresh install with no connections
+lands on Models; everyone else starts on General. Models is a responsive two-column grid (one column below 980px), where
+Connections spans the width and its provider cards share a height with bottom-aligned actions. Sections are
+self-contained components that read the shared TanStack queries. Both settings route loaders — and the sidebar chip's
+hover/focus — warm settings and model-catalog queries, so the panel paints without its Suspense fallback; that fallback
+is a progress bar rather than a text placeholder.
 
 Connections are per preset, not one global key: **OpenCode Go** stores an API key, while **Claude** and **ChatGPT** use
 subscription OAuth (`GET /api/oauth/:provider/start`). Claude uses a paste flow (the provider displays `code#state`,
@@ -259,8 +249,7 @@ until it is re-added or a new session is created in it, while its threads stay r
 
 ```bash
 pnpm web:build   # vite build → packages/web/dist
-pnpm relay       # cloud server serves the bundled SPA on 127.0.0.1:7444 (source runs; the installed binary uses 7433)
-pnpm relay:local # local server serves the same bundled SPA
+pnpm relay       # the local server serves the bundled SPA on 127.0.0.1:7444 (source; installed binary uses 7433)
 ```
 
 Server URL defaults to same-origin (`""`), because the relay commands build and serve the SPA themselves. Override it

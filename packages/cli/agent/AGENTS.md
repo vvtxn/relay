@@ -9,10 +9,8 @@ starts (or reuses) a background server before running the TUI.
 ```
 agent/
 ├── index.ts              # Entry: relay [-c|--workspace] | relay web | serve | stop | status
-│                         #   | login | logout | connect | remove | fonts | workspace
-├── server.ts             # Background-server supervisor (ensureServer/stop/status) + auth + API-key gates
-├── auth.ts               # relay login|logout|connect (browser sign-in + server target)
-├── setup.ts              # relay setup (local vs Turso session sync)
+│                         #   | remove | fonts | workspace
+├── server.ts             # Background-server supervisor (ensureServer/stop/status) + API-key gate
 ├── remove.ts             # relay remove (uninstall the installed executable)
 ├── open.ts               # openBrowser(url) helper
 ├── workspace.ts          # relay workspace add|list|remove (register without the TUI)
@@ -40,13 +38,13 @@ agent/
 `relay` (default) and `relay web` call `ensureServer({ cwd })`:
 
 1. An explicit `RELAY_SERVER_URL` is attached to, never managed.
-2. A healthy server recorded in the mode's state file (`~/.relay/server-local.json` or `server-cloud.json`, with a
-   `-dev` suffix for source runs) is reused.
+2. A healthy server recorded in this build's state file (`~/.relay/server.json`, or `server-dev.json` for source runs) is
+   reused.
 3. A healthy server answering on the preferred port is adopted even without a state file (e.g. a foreground
-   `relay serve`), provided it is the same flavor and build.
+   `relay serve`), provided it is the same build.
 4. Otherwise a detached server is spawned (`node packages/server/entry.ts`) with
    `RELAY_WORKSPACE=cwd` and `RELAY_PORT` (explicit, else the build's default — 7433 for the installed binary, 7444
-   for source runs — never derived from `RELAY_PUBLIC_URL`).
+   for source runs).
 
 Dev and prod builds keep separate default ports, state files, and logs, so a source run and the installed executable can
 both run at once and never attach to or stop each other. `/api/health` advertises the server's build; adopting a server
@@ -114,32 +112,18 @@ Edit/write tool results arrive with a unified diff on `UIToolCall.diff` (live fr
 `index.ts` parses `-c`/`--continue`, `--workspace <path>`, `--session <id>`, and `--theme <auto|dark|light>` (the
 default command's flags), ensures a server exists (see above), then sets `RELAY_SERVER_URL` before importing
 `app.tsx`. `relay attach <id>` is
-the explicit form: it opens the session, scopes the TUI to its canonical cwd, and sets `RELAY_CLI_SESSION`. It then
-checks `/api/me` (using the token handed over by the browser session in `~/.relay/session.json`). Loopback local auth
-resolves the local identity without a token, so this passes immediately in local mode; otherwise the CLI opens the
-server's `/api/auth/cli` handoff URL, listens on a random loopback port, and stores the token the browser redirect
-delivers (the panel offers GitHub and/or local accounts). This works for a hosted server too, where shared cookies do
-not apply. `relay login` distinguishes a real token from loopback auto-auth and, on a loopback server, appends
-`force=github` to the handoff when GitHub is configured so it never silently adopts the local identity.
+the explicit form: it opens the session, scopes the TUI to its canonical cwd, and sets `RELAY_CLI_SESSION`. There is no
+auth step — the server resolves every request to the machine's local identity.
 `--workspace` is validated and registered server-side at this point; the server's
 canonical path becomes `RELAY_CLI_WORKSPACE`. It then checks `/api/settings` — if the default selection has no connected
 credential it opens the web Settings page and waits (`ensureApiKey`), so the TUI never starts in an unusable state.
 `prepareTheme()` then resolves the palette (querying the terminal in `auto` mode), `prepareGraphics()` resolves image
 support (env hints, else a kitty-protocol probe), and only afterwards is `app.tsx` imported. `bootstrap()`
-then health-checks the server, fetches `/api/me` + `/api/config`, and resolves the initial session for the effective
+then health-checks the server, fetches `/api/config`, and resolves the initial session for the effective
 workspace (`config.ts` `workspaceCwd()`): an explicit `--session`/`relay attach` target wins, `--continue` resumes the
 most recent thread, otherwise a session is created (the server reuses an idle empty one, so repeated launches do not
 pile up blank threads). `Root` renders `BootScreen` (loading) or `BootError` (friendly failure) and mounts `App` only
-once a user, session, and server info exist. `info.webUrl` powers the "Open in Browser" command.
-
-### Setup (`setup.ts`)
-
-`relay setup` is the mode picker for installed binaries (source checkouts still choose via `pnpm relay` vs
-`pnpm relay:local`). It merges `RELAY_FLAVOR` plus, for cloud sync, `TURSO_DB_URL`/`TURSO_DB_TOKEN` and
-`GITHUB_APP_*` into the active profile file (`~/.relay/.env.prod` in a SEA, the cwd `.env.dev` from source), stops both
-flavors' background servers (they share one port), and validates cloud mode by starting the server and checking
-`/api/health` for `flavor: "cloud"` + a GitHub auth method. Secret fields are prompted without echo; non-interactive
-runs read the values from the environment and require `--local` or `--cloud`.
+once a session and server info exist. `info.webUrl` powers the "Open in Browser" command.
 
 ### Multi-client operation
 
@@ -167,9 +151,9 @@ AbortController; `run_finished(cancelled)` arrives on the stream like any other 
 
 ### Configuration
 
-- `RELAY_SERVER_URL` env overrides `~/.relay/config.json` `serverUrl`; the built-in default follows the build
-  (`http://127.0.0.1:7433` installed, `http://127.0.0.1:7444` source). `relay connect --local` resets to that default.
-- `config.json` is auto-created with defaults on first run
+- `RELAY_SERVER_URL` env overrides the built-in origin for this build (`http://127.0.0.1:7433` installed,
+  `http://127.0.0.1:7444` source).
+- `config.json` is auto-created with default `theme` on first run
 - `RELAY_THEME` env overrides `~/.relay/config.json` `theme` (`auto` default, or `dark`/`light`); `--theme` on `relay`
   and `relay attach` overrides both
 - `RELAY_TUI_IMAGES`: `kitty` forces the kitty graphics protocol, `0`/`off` disables in-terminal images. The default
@@ -245,26 +229,19 @@ the same typeface.
 ## Running
 
 ```bash
-pnpm relay           # cloud mode (primary): Turso + GitHub
-pnpm relay:local     # local self-host: SQLite + local auth
+pnpm relay           # build web + CLI, start the local server, run the TUI
 pnpm relay -c        # ...resuming the most recent thread for the directory
 pnpm relay --workspace ~/Code/foo  # ...scoped to another registered directory
 pnpm relay threads                   # list threads, run phases, and box queue state
 pnpm relay threads --all             # ...across every registered workspace
-pnpm relay login                     # open the sign-in panel and wait for the handoff
-pnpm relay logout                    # revoke this CLI's session
-pnpm relay setup                     # local vs Turso session sync (writes .env, validates)
-pnpm relay connect https://relay.example.com  # attach to another Relay you run (--local resets)
 pnpm relay remove --purge            # uninstall the installed executable and its data
 pnpm relay attach <sessionId>        # open the TUI on an existing thread
 pnpm relay --session <sessionId>     # ...same, as a default-command flag
 pnpm relay --theme light             # ...with a fixed palette (auto|dark|light)
 pnpm relay attach <sessionId> --theme dark
-pnpm relay web       # open the cloud browser client at the current workspace
-pnpm relay:local web # open the local browser client
-pnpm relay stop      # stop the cloud background server
-pnpm relay:local stop # stop the local background server
-pnpm relay status    # show the cloud background server
+pnpm relay web       # open the browser client at the current workspace
+pnpm relay stop      # stop the background server
+pnpm relay status    # show the background server
 pnpm relay workspace add ~/Code/foo  # register a workspace (no TUI)
 pnpm relay workspace list            # list registered workspaces
 pnpm relay fonts status  # check whether the shared font is installed

@@ -1,7 +1,7 @@
 import type { RunSummary, SessionSummary } from "@vvtxn/client/protocol.ts";
 import { createClient } from "./client.ts";
 import { workspaceCwd, type ThemeMode } from "./config.ts";
-import { ensureApiKey, ensureAuthenticated, ensureServer } from "./server.ts";
+import { ensureApiKey, ensureServer } from "./server.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
 import { prepareGraphics } from "./graphics.ts";
 
@@ -34,7 +34,6 @@ export async function runThreads(args: string[]): Promise<void> {
 
 	const state = await ensureServer({ cwd: process.cwd() });
 	process.env.RELAY_SERVER_URL = state.url;
-	await ensureAuthenticated(state);
 	const client = createClient(state.url);
 
 	const cwds = all ? (await client.listWorkspaces()).workspaces.map((workspace) => workspace.cwd) : [workspaceCwd()];
@@ -88,7 +87,6 @@ export async function runAttach(args: string[]): Promise<void> {
 
 	const state = await ensureServer({ cwd: process.cwd() });
 	process.env.RELAY_SERVER_URL = state.url;
-	await ensureAuthenticated(state);
 	await ensureApiKey(state);
 	const session = await createClient(state.url).openSession(sessionId);
 	process.env.RELAY_CLI_WORKSPACE = session.header.cwd;

@@ -6,27 +6,12 @@ function boxLabel(box: BoxSummary): string {
 	return `${box.image.replace(/^localhost\//, "")} · ${box.state}`;
 }
 
-export function StatusBar(props: {
-	branch: string | null;
-	box?: BoxSummary | undefined;
-	userName?: string | undefined;
-	avatarUrl?: string | undefined;
-	canSignOut: boolean;
-	onSignOut: () => void;
-}) {
+export function StatusBar(props: { branch: string | null; box?: BoxSummary | undefined }) {
 	return (
 		<header class="status-bar">
 			<div class="status-left">
 				<Show when={props.branch}>
 					<span class="status-meta">on {props.branch}</span>
-				</Show>
-				<Show when={props.userName}>
-					<span class="status-user">
-						<Show when={props.avatarUrl}>
-							<img class="avatar" src={props.avatarUrl} alt="" />
-						</Show>
-						<span class="status-meta">as {props.userName}</span>
-					</span>
 				</Show>
 			</div>
 			<div class="status-right">
@@ -45,12 +30,6 @@ export function StatusBar(props: {
 					<span class="status-stat-key">cost</span>
 					<span class="status-stat-value">${streamState().cost.toFixed(2)}</span>
 				</div>
-				<Show when={props.canSignOut}>
-					<span class="status-sep" />
-					<button type="button" class="status-action" onClick={props.onSignOut}>
-						sign out
-					</button>
-				</Show>
 			</div>
 		</header>
 	);

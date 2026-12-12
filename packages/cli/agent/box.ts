@@ -5,7 +5,7 @@
 
 import { resolve } from "node:path";
 import type { RelayClient } from "@vvtxn/client/client.ts";
-import { ensureAuthenticated, ensureServer } from "./server.ts";
+import { ensureServer } from "./server.ts";
 import { createClient } from "./client.ts";
 
 function usage(): void {
@@ -24,7 +24,6 @@ function usage(): void {
 async function withClient<T>(fn: (client: RelayClient) => Promise<T>): Promise<T> {
 	const state = await ensureServer({ cwd: process.cwd() });
 	process.env.RELAY_SERVER_URL = state.url;
-	await ensureAuthenticated(state);
 	return await fn(createClient(state.url));
 }
 

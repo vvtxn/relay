@@ -9,12 +9,9 @@ import type { AuthenticatedUser, AuthIdentity } from "@vvtxn/relay/core/index.ts
 import {
 	createSecretCipher,
 	credentialExpired,
-	DatabaseAuthSessionStore,
-	DatabaseLocalCredentialsStore,
 	DatabaseUserSettingsStore,
 	DatabaseUserStore,
 	FileUserSettingsStore,
-	LOCAL_SUBJECT,
 	loadMasterKey,
 	loadOrCreateLocalMasterKey,
 	type OAuthCredential,
@@ -44,15 +41,12 @@ export interface ServerServices {
 	config: ServerConfig;
 	db: DatabaseClient;
 	userStore: DatabaseUserStore;
-	/** Local username/password accounts (the second auth method). */
-	localCredentials: DatabaseLocalCredentialsStore;
 	userSettings: UserSettingsStore;
-	authSessions: DatabaseAuthSessionStore;
 	sessionStore: DatabaseSessionStore;
 	runs: RunManager;
 	workspaces: WorkspaceManager;
-	/** The fixed identity used by loopback local auth; null without local auth. */
-	localUser: AuthenticatedUser | null;
+	/** The single local identity every request resolves to. */
+	localUser: AuthenticatedUser;
 	boxes: BoxManager;
 }
 
@@ -68,13 +62,7 @@ export interface RequestServices extends ServerServices {
 export class Config extends Context.Service<Config, ServerConfig>()("relay/server/Config") {}
 export class Database extends Context.Service<Database, DatabaseClient>()("relay/server/Database") {}
 export class UserStore extends Context.Service<UserStore, DatabaseUserStore>()("relay/server/UserStore") {}
-export class LocalCredentials extends Context.Service<LocalCredentials, DatabaseLocalCredentialsStore>()(
-	"relay/server/LocalCredentials",
-) {}
 export class UserSettings extends Context.Service<UserSettings, UserSettingsStore>()("relay/server/UserSettings") {}
-export class AuthSessions extends Context.Service<AuthSessions, DatabaseAuthSessionStore>()(
-	"relay/server/AuthSessions",
-) {}
 export class SessionStore extends Context.Service<SessionStore, DatabaseSessionStore>()("relay/server/SessionStore") {}
 export class Runs extends Context.Service<Runs, RunManager>()("relay/server/Runs") {}
 export class Workspaces extends Context.Service<Workspaces, WorkspaceManager>()("relay/server/Workspaces") {}
@@ -86,26 +74,23 @@ export class Workspaces extends Context.Service<Workspaces, WorkspaceManager>()(
 const configLayer = (config: ServerConfig) => Layer.succeed(Config, config);
 
 /**
- * The shared database client. Local mode opens an embedded SQLite file; cloud
- * mode connects to Turso. The stores cannot tell the difference.
+ * The shared database client. Relay uses one embedded SQLite file; the stores
+ * cannot tell where it lives.
  */
 const databaseLayer = Layer.effect(
 	Database,
 	Effect.gen(function* () {
 		const config = yield* Config;
-		if (config.database.kind === "local" && config.database.path !== ":memory:") {
+		if (config.database.path !== ":memory:") {
 			mkdirSync(dirname(config.database.path), { recursive: true, mode: 0o700 });
 		}
-		return createDatabaseClient({
-			url: config.database.url,
-			...(config.database.kind === "turso" ? { authToken: config.database.authToken } : {}),
-		});
+		return createDatabaseClient({ url: config.database.url });
 	}),
 );
 
 /**
  * All database stores, acquired in sequence on the shared client: `users`
- * backs the `auth_sessions` foreign key and concurrent DDL is best avoided.
+ * backs the settings foreign key and concurrent DDL is best avoided.
  * Exported for advanced composition.
  */
 export const storesLayer = Layer.effectContext(
@@ -115,12 +100,8 @@ export const storesLayer = Layer.effectContext(
 
 		const userStore = new DatabaseUserStore({ client: db });
 		yield* userStore.ready;
-		const localCredentials = new DatabaseLocalCredentialsStore({ client: db });
-		yield* localCredentials.ready;
 		const userSettings = yield* createUserSettingsStore(config, db);
 		yield* userSettings.ready;
-		const authSessions = new DatabaseAuthSessionStore({ client: db });
-		yield* authSessions.ready;
 		const sessionStore = new DatabaseSessionStore({
 			client: db,
 			maxSessionsPerWorkspace: config.maxSessionsPerWorkspace,
@@ -128,7 +109,7 @@ export const storesLayer = Layer.effectContext(
 		yield* sessionStore.ready;
 		// The stores have opened the file; tighten its permissions after SQLite
 		// creates it. The containing directory is also private.
-		if (config.database.kind === "local" && config.database.path !== ":memory:") {
+		if (config.database.path !== ":memory:") {
 			try {
 				chmodSync(config.database.path, 0o600);
 			} catch {
@@ -138,9 +119,7 @@ export const storesLayer = Layer.effectContext(
 
 		return Context.empty()
 			.pipe(Context.add(UserStore, userStore))
-			.pipe(Context.add(LocalCredentials, localCredentials))
 			.pipe(Context.add(UserSettings, userSettings))
-			.pipe(Context.add(AuthSessions, authSessions))
 			.pipe(Context.add(SessionStore, sessionStore));
 	}),
 );
@@ -256,7 +235,10 @@ const runsLayer = Layer.effect(
 	}),
 );
 
-/** The stable identity local mode uses for every request. */
+/** The subject the single local identity is keyed by. */
+const LOCAL_SUBJECT = "local";
+
+/** The stable identity every local request uses. */
 function localIdentity(): AuthIdentity {
 	let name: string | undefined;
 	try {
@@ -308,9 +290,7 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 			const serverConfig = yield* Config;
 			const db = yield* Database;
 			const userStore = yield* UserStore;
-			const localCredentials = yield* LocalCredentials;
 			const userSettings = yield* UserSettings;
-			const authSessions = yield* AuthSessions;
 			const sessionStore = yield* SessionStore;
 			const runs = yield* Runs;
 			const workspaces = yield* Workspaces;
@@ -327,16 +307,14 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 					});
 				}
 			};
-			// A loopback server auto-authenticates its own machine through this
-			// seeded identity; password accounts still resolve through their token.
-			const localUser = serverConfig.authMethods.includes("local") ? yield* resolveLocalUser(userStore) : null;
+			// The single local identity is seeded once at startup; it owns every
+			// session, workspace, and setting on this machine.
+			const localUser = yield* resolveLocalUser(userStore);
 			return {
 				config: serverConfig,
 				db,
 				userStore,
-				localCredentials,
 				userSettings,
-				authSessions,
 				sessionStore,
 				runs,
 				workspaces,

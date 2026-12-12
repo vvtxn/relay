@@ -1,9 +1,7 @@
 import { createEffect, onCleanup, Show } from "solid-js";
 import { Outlet, useChildMatches, useNavigate, useParams } from "@tanstack/solid-router";
 import { useQuery } from "@tanstack/solid-query";
-import { configQuery, meQuery, sessionQuery } from "#/api/queries.ts";
-import { RelayError } from "@vvtxn/client/services.ts";
-import { signOut } from "#/auth/auth.ts";
+import { configQuery, sessionQuery } from "#/api/queries.ts";
 import { AppShell } from "#/components/AppShell.tsx";
 import { BootError, BootScreen } from "#/components/BootScreen.tsx";
 import { ChatView } from "#/components/ChatView.tsx";
@@ -24,30 +22,12 @@ export function SessionPage() {
 	const childMatches = useChildMatches();
 	const sessionId = () => params().sessionId;
 
-	const me = useQuery(() => meQuery);
 	const config = useQuery(() => configQuery);
 	const session = useQuery(() => sessionQuery(sessionId()));
 
 	// The settings route renders on top of the chat; the chat stays mounted (and
 	// its stream connected) so closing settings is instant and nothing is lost.
 	const settingsOpen = () => childMatches().some((match) => match.routeId === "/s/$sessionId/settings");
-
-	// Auth seam: a 401 sends the user back through the boot/login flow.
-	createEffect(() => {
-		if (me.isError && me.error instanceof RelayError && me.error.status === 401) {
-			void navigate({ to: "/", replace: true });
-		}
-	});
-
-	// A session can vanish or belong to another identity (e.g. after switching
-	// the server auth subject). The route loader surfaces that as an error and
-	// the page renders it in place — never redirect away from an open settings
-	// overlay or a transient refetch failure.
-	createEffect(() => {
-		if (session.isError && session.error instanceof RelayError && session.error.status === 401) {
-			void navigate({ to: "/", replace: true });
-		}
-	});
 
 	createEffect(() => {
 		const home = config.data?.home;
@@ -78,12 +58,9 @@ export function SessionPage() {
 
 	return (
 		<>
-			<Show
-				when={!me.isError && !config.isError}
-				fallback={<BootError message={errorMessage(me.error ?? config.error)} />}
-			>
+			<Show when={!config.isError} fallback={<BootError message={errorMessage(config.error)} />}>
 				<Show
-					when={me.data && config.data && session.data}
+					when={config.data && session.data}
 					fallback={
 						<Show when={session.isError} fallback={<BootScreen />}>
 							<BootError message={errorMessage(session.error)} onRetry={() => void session.refetch()} />
@@ -91,21 +68,12 @@ export function SessionPage() {
 					}
 				>
 					<AppShell
-						userName={me.data!.name}
-						avatarUrl={me.data!.avatarUrl}
 						activeSessionId={sessionId()}
 						activeWorkspace={session.data!.header.cwd}
 						inert={settingsOpen()}
 						onOpenSettings={goToSettings}
 					>
-						<StatusBar
-							branch={session.data!.branch}
-							box={session.data!.box}
-							userName={me.data!.name}
-							avatarUrl={me.data!.avatarUrl}
-							canSignOut={me.data!.provider !== "local"}
-							onSignOut={() => void signOut()}
-						/>
+						<StatusBar branch={session.data!.branch} box={session.data!.box} />
 						<ChatView sessionId={sessionId()} model={config.data!.model} version={VERSION} />
 						<Composer sessionId={sessionId()} defaultModel={config.data!.model} />
 						<DiffModal />

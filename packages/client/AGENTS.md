@@ -23,9 +23,7 @@ Box payloads (`BoxSummary`, `BoxListResponse`, `CreateBoxRequest`, `BoxResizeReq
 `OpenSessionResponse.box` is optional and additive so older clients keep working.
 
 The single source of truth for the server↔client contract. All types are plain JSON so any runtime can consume them.
-REST payloads cover health (version, flavor, build — dev vs. installed — advertised `authMethods` + `localSignup`), auth
-info, identity
-(`MeResponse` includes an optional `avatarUrl`), per-user settings
+REST payloads cover health (version, build — dev vs. installed), per-user settings
 (`SettingsResponse` carries the default selection plus masked `connections`), model/config info (`ConfigResponse`
 exposes the server's `provider` and `model`), workspace, sessions CRUD, files, boxes, and subscription OAuth
 (`OAuthStartResponse`, paste completion, connection management). `SendMessageRequest` accepts an optional
@@ -56,7 +54,7 @@ fires when the stream response is established (clients use it to know events can
 
 `ApiLive(client)` wraps a configured `RelayClient` in the `Api` service (REST as `Effect<A, RelayError>`);
 `SessionStreamLive` adds the SSE subscription as `Stream<ServerEvent, RelayError>`. `appLayer(client)` provides both,
-and `RelayError`/`isUnauthorized` are the shared failure vocabulary. The transport below it stays Promise-based on
+and `RelayError` is the shared failure vocabulary. The transport below it stays Promise-based on
 purpose: environments without an Effect runtime (the TUI bundle) use `RelayClient` directly.
 
 ### Session state (`session-state.ts`)

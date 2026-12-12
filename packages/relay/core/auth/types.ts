@@ -23,11 +23,6 @@ export interface AuthenticatedUser {
 	avatarUrl?: string;
 }
 
-/** Client/provider-specific authentication is intentionally outside this contract. */
-export interface AuthProvider<Input = void> {
-	authenticate(input: Input): Promise<AuthIdentity>;
-}
-
 /** Resolves an external identity to an application user. */
 export interface UserStore {
 	resolve(identity: AuthIdentity): Effect.Effect<AuthenticatedUser, StoreError>;

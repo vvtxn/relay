@@ -12,9 +12,9 @@ import { fileURLToPath } from "node:url";
  * Env merging and spawning live in `run-env.ts`; this script only picks the
  * entrypoint and fills missing build artifacts.
  *
- * Product mode is selected by the package script (`pnpm relay` sets cloud,
- * `pnpm relay:local` sets local). Arguments are forwarded unchanged, so every
- * subcommand works in both modes.
+ * Product mode is fully local; the env profile (`RELAY_ENV` / build) only
+ * chooses configuration and state-file separation. Arguments are forwarded
+ * unchanged, so every subcommand works.
  *
  * Keep `SOURCE_COMMANDS` in sync with the command switch in
  * `packages/cli/agent/index.ts`, except commands that import the TSX app
@@ -26,10 +26,6 @@ const SOURCE_COMMANDS = new Set([
 	"web",
 	"stop",
 	"status",
-	"login",
-	"logout",
-	"connect",
-	"setup",
 	"remove",
 	"fonts",
 	"workspace",

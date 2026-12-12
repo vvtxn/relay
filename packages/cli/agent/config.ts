@@ -12,8 +12,6 @@ export function isThemeMode(value: unknown): value is ThemeMode {
 }
 
 export interface RelayConfig {
-	/** Base URL of the Relay server this CLI talks to. */
-	serverUrl: string;
 	/**
 	 * Palette preference: `auto` derives it from the terminal's colors, while
 	 * `dark` and `light` use the built-in Graphite palettes.
@@ -22,12 +20,11 @@ export interface RelayConfig {
 }
 
 /** The built-in local server origin for the installed binary. */
-export const DEFAULT_SERVER_URL = "http://127.0.0.1:7433";
+const DEFAULT_SERVER_URL = "http://127.0.0.1:7433";
 /** The built-in local server origin for source runs (kept free for the installed binary). */
 const DEV_SERVER_URL = "http://127.0.0.1:7444";
 
 const defaults: RelayConfig = {
-	serverUrl: DEFAULT_SERVER_URL,
 	theme: "auto",
 };
 
@@ -39,7 +36,6 @@ function loadUserConfig(): Partial<RelayConfig> {
 		if (parsed === null || typeof parsed !== "object") return {};
 		const record = parsed as Record<string, unknown>;
 		const config: Partial<RelayConfig> = {};
-		if (typeof record.serverUrl === "string" && record.serverUrl !== "") config.serverUrl = record.serverUrl;
 		if (isThemeMode(record.theme)) config.theme = record.theme;
 		return config;
 	} catch {
@@ -61,23 +57,9 @@ export function defaultServerUrl(): string {
 	return serverBuild() === "dev" ? DEV_SERVER_URL : DEFAULT_SERVER_URL;
 }
 
-/** Environment overrides the config file; the unconfigured default follows the build. */
+/** Environment overrides the built-in origin. */
 export function resolveServerUrl(): string {
-	if (process.env.RELAY_SERVER_URL) return process.env.RELAY_SERVER_URL;
-	return config.serverUrl === DEFAULT_SERVER_URL ? defaultServerUrl() : config.serverUrl;
-}
-
-/**
- * Persist a server origin to `~/.relay/config.json` and update the in-memory
- * config, so `relay connect` takes effect on the next command in this process
- * and every command afterwards.
- */
-export function saveServerUrl(serverUrl: string): void {
-	const path = join(relayDir(), "config.json");
-	const next: RelayConfig = { ...config, serverUrl };
-	mkdirSync(relayDir(), { recursive: true });
-	writeFileSync(path, JSON.stringify(next, null, "\t") + "\n");
-	config.serverUrl = serverUrl;
+	return process.env.RELAY_SERVER_URL ?? defaultServerUrl();
 }
 
 /** Expand `~` and resolve a user-supplied directory to an absolute path. */
