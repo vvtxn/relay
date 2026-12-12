@@ -8,6 +8,7 @@ keys never contain session ids.
 
 ```
 box/
+├── mod.ts            # public exports
 ├── types.ts          # BoxSpec, BoxManager, BoxRuntime, profiles, status
 ├── errors.ts         # BoxError
 ├── service.ts        # Effect Context.Service + Layer
@@ -19,7 +20,10 @@ box/
 ├── sanitize.ts       # removes host credentials from the clone
 ├── config.ts         # .relay/box.json parsing + defaults merge
 ├── env.ts            # box command environment allowlist
-└── microsandbox.ts   # the only native-SDK import (lazy dynamic import)
+├── paths.ts          # box ids, per-data-dir hashes, sandbox names
+├── images.ts         # the prepared toolchain image reference
+├── microsandbox.ts   # the only native-SDK import (lazy dynamic import)
+└── image/            # Containerfile + browser archives for the prepared image
 ```
 
 ## Rules
@@ -39,9 +43,9 @@ box/
 - Capacity is reserved atomically before runtime calls. Failed starts/resizes must release the reservation. Queued
   requests report their position through `BoxSpec.onQueued`.
 - Never copy host credentials into a box as plaintext. Sanitization runs on every new session workspace clone;
-  explicit env/secrets only. Local mode, and cloud mode bound to loopback, mirror the host's `gh auth token` through
-  the runtime secret mechanism (re-read on each lease), so the guest sees a placeholder substituted only for the
-  allowed git host. A network-exposed server never reads the host's login.
+  explicit env/secrets only. Relay is always a local, loopback-only server, so it mirrors the host's `gh auth token`
+  through the runtime secret mechanism (re-read on each lease); the guest sees a placeholder substituted only for the
+  allowed git host.
 - The project directory and box data directory must not contain each other. Session workspace clones live under
   `RELAY_SESSION_WORKSPACE_ROOT`, which must not overlap the project directory either.
 - Session workspaces are self-contained clones. SSH remotes are rewritten to HTTPS inside the clone so token-based

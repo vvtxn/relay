@@ -8,17 +8,19 @@ starts (or reuses) a background server before running the TUI.
 
 ```
 agent/
-├── index.ts              # Entry: relay [-c|--workspace] | relay web | serve | stop | status
-│                         #   | remove | fonts | workspace
+├── index.ts              # Entry: relay [-c|--workspace] [--session id] [--theme mode]
+│                         #   | web | serve | stop | status | remove | fonts | workspace
+│                         #   | threads | attach | box | version
 ├── server.ts             # Background-server supervisor (ensureServer/stop/status) + API-key gate
 ├── remove.ts             # relay remove (uninstall the installed executable)
 ├── open.ts               # openBrowser(url) helper
 ├── workspace.ts          # relay workspace add|list|remove (register without the TUI)
 ├── threads.ts            # relay threads / relay attach (multi-client discovery)
 ├── fonts.ts              # relay fonts install|status|path (shared font for the terminal)
+├── box.ts                # relay box new|list|pause|resume|stop|resize|rm
 ├── app.tsx               # App component, signals, SSE event folding, command palettes
 ├── client.ts             # RelayClient singleton (server URL from config/env)
-├── config.ts             # RelayConfig: serverUrl + theme mode (env RELAY_SERVER_URL / RELAY_THEME or ~/.relay/config.json)
+├── config.ts             # RelayConfig: theme mode (config.json); server origin from RELAY_SERVER_URL or the build default
 ├── theme.ts              # Palette preference → terminal query → derived theme, applied before app.tsx loads
 ├── graphics.ts           # Terminal image capability (env hints + kitty probe), applied before app.tsx loads
 ├── images.ts             # Attachment image cache (fetch once per session+artifact, revision signal)
@@ -146,8 +148,9 @@ same workspace; each keeps its own draft and stream. `relay web` opens the brows
 
 ### Cancellation
 
-Double-Esc (within 1.5s) while a run is active POSTs `/api/sessions/:id/cancel`. The server aborts the run's
-AbortController; `run_finished(cancelled)` arrives on the stream like any other event.
+Double-Esc (within 1.5s) while a run is active POSTs `/api/sessions/:id/cancel`. The server interrupts the run fiber;
+the run's uninterruptible finalizer aborts the in-flight provider call, flushes the session, and publishes
+`run_finished(cancelled)` like any other event.
 
 ### Configuration
 
@@ -247,13 +250,14 @@ pnpm relay workspace list            # list registered workspaces
 pnpm relay fonts status  # check whether the shared font is installed
 ```
 
-`scripts/relay.ts` decides the entrypoint: source-safe subcommands (`serve`, `web`, `stop`, `status`, `workspace`,
-`fonts`, `threads`, `version`) run `packages/cli/agent/index.ts` straight from source under Node's native TypeScript
+`scripts/relay.ts` decides the entrypoint: source-safe subcommands (`serve`, `web`, `stop`, `status`, `remove`,
+`workspace`, `fonts`, `box`, `threads`, `version`) run `packages/cli/agent/index.ts` straight from source under native
+TypeScript
 support, while the TUI and `attach` commands pack `packages/cli` (`vp pack`, JSX needs compilation) and run
 `packages/cli/dist/index.mjs`. Commands that serve the app (`relay`, `relay web`, `relay serve`) also build the bundled
 web app first; lifecycle-only commands skip both builds. Both paths use the same commands: `relay [-c|--workspace]`,
 `relay web`, `relay serve`, `relay stop`, `relay status`, `relay workspace add|list|remove`, `relay fonts`,
-`relay threads`, `relay attach`.
+`relay threads`, `relay attach`, `relay box new|list|pause|resume|stop|resize|rm`, `relay version`.
 
 ## Task Completion Checklist
 

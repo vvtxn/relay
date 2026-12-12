@@ -30,7 +30,7 @@ import { RunConflictError } from "./run.ts";
  * Opens a session by id, falling back to the live in-memory handle for
  * sessions that were created in this process but not persisted yet (the
  * database store inserts lazily on first append). A handle with entries is
- * already persisted, so a missing cloud row means it was pruned — do not
+ * already persisted, so a missing row means it was pruned — do not
  * resurrect it from memory.
  */
 export function openSessionHandle(

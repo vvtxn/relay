@@ -9,8 +9,10 @@ server, CLI, or database.
 local/
 ├── main.ts         # SEA entry: extract assets, apply local defaults, import the CLI
 ├── vite.config.ts  # bundles the CLI/server/TUI and asks Vite+ Pack for a SEA
-└── .sea-assets.json # generated build manifest (gitignored)
+└── .sea-assets.json # transient asset manifest for vp pack, deleted after the build (gitignored)
 ```
+
+`scripts/build-sea.ts` also stages the native runtime tree in `.sea-runtime/` and removes it when the build ends.
 
 ## How it works
 

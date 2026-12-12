@@ -10,6 +10,7 @@ api/
 ├── index.ts               # Public exports
 ├── types.ts               # Neutral contract: Message, ToolCall, Usage, LLMStreamEvent, LLMProvider
 ├── errors.ts              # ProviderError + retryability classification
+├── headers.ts             # requestHeaders(): User-Agent + preset/session header merging
 ├── http.ts                # postJson(): fetch timeout + ProviderError mapping shared by adapters
 ├── providers/
 │   ├── index.ts           # createProvider({ provider, api, apiKey, baseURL })
@@ -97,8 +98,8 @@ uses `x-opencode-session`; presets and their capabilities/curated models live in
 
 Failures are normalized to a tagged `ProviderError` **where they occur**, and retryability is classified there:
 HTTP 429/5xx (`isRetryableStatus`), timeouts, transport failures, and transient Anthropic stream errors
-(`overloaded_error`, `rate_limit_error`, `api_error`) are retryable; aborts, unreadable bodies, and validation errors
-are not. The agent loop retries on `ProviderError.retryable` alone — never by matching error messages.
+(`overloaded_error`, `rate_limit_error`, `api_error`) are retryable; aborts and unreadable SSE bodies are not. A
+malformed request body reaches `toProviderError` as an unknown throw, so it currently retries as a transport failure. The agent loop retries on `ProviderError.retryable` alone — never by matching error messages.
 `toProviderError()` normalizes unknown thrown values at the boundaries.
 
 ## Dependencies

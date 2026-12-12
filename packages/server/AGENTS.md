@@ -16,7 +16,7 @@ server/
 ├── router.ts        # HttpRouter app: routes, CSRF/Host guards, error mapping, SPA fallback, handleRequest
 ├── identity.ts      # Resolves every request to the single seeded local user
 ├── http.ts          # json()/error() helpers, requestUrl, readJsonBody, HTTP error classes
-├── sessions.ts      # /api/me, /api/config, session CRUD, message submission, /api/runs
+├── sessions.ts      # /api/config, session CRUD, message submission, /api/runs
 ├── run.ts           # RunManager: one fiber per run, SSE fan-out, box/host execution
 ├── sandbox.ts       # lazy BoxLease provider shared by bash/browser/future sandbox tools
 ├── box-tools.ts     # box bash executor + model-facing status/resize tool
@@ -40,10 +40,10 @@ server/
 
 ### Composition seam (`services.ts`)
 
-`serverLayer(config)` composes tagged services (`Config`, `Database`, the stores, `Boxes`, `Workspaces`, `Runs`) as
-Effect Layers; acquisition is sequential (config → database → stores → workspaces → RunManager) and the store layer
-awaits each schema `ready` in order (`users` backs the settings foreign key, so that schema is created first).
-`UserSettings` is built by
+`serverLayer(config)` composes tagged services (`Config`, `UserStore`, `UserSettings`, `SessionStore`, `Boxes`,
+`Workspaces`, `Runs`) as Effect Layers; the SQL client is an untagged layer. Acquisition is sequential (config →
+database client → stores → boxes → workspaces → RunManager); only the settings store's `ready` is awaited, since the
+whole schema arrives in one `SqliteMigrator` migration. `UserSettings` is built by
 `createUserSettingsStore`: the file backend or the encrypted database store. `createServices(config)` materializes
 the bundle once for `main.ts`, building the layers inside a `Scope` it owns and exposing `shutdown()` to close it. The
 shared SQL client is Effect's `node:sqlite` driver (`@effect/sql-sqlite-node`) against one embedded SQLite file, with
@@ -58,12 +58,12 @@ SIGTERM/SIGINT, so the connection closes and SQLite checkpoints its WAL.
 `mod.ts` consumers.
 
 - Route handlers are Effects returning `HttpServerResponse`; `authenticated` wraps the CSRF origin check and the
-  per-request identity resolution (401 when unauthenticated), `withCsrf` covers public state-changing routes.
-- `respond()` maps typed errors to 400/401/403/404/413; anything else logs and returns a 500. Unknown `/api/*` paths
+  per-request identity resolution (always the single local user), `withCsrf` covers public state-changing routes.
+- `respond()` maps typed errors to 400/403/404/413; anything else logs and returns a 500. Unknown `/api/*` paths
   return JSON 404s, and the `/api/sessions/*` pattern keeps the historical 405 for known paths with wrong methods.
 - Non-API GETs fall through to `HttpStaticServer` (`spa: true`): the SPA shell is served for extension-less paths that
   accept `text/html`, everything else 404s. `RELAY_STATIC_DIR` overrides the built `packages/web/dist`.
-- Request bodies go through `readJsonBody` (streamed, 1 MiB cap); cookies come from `HttpServerRequest.cookies`.
+- Request bodies go through `readJsonBody` (streamed, 1 MiB cap).
 
 ### RunManager (`run.ts`)
 
@@ -212,6 +212,7 @@ starting": it adopts a healthy winner, otherwise it reports the bind error. The 
 | ---------------------------- | ------ | ----------------------------------------------------- |
 | `/api/health`                | GET    | Liveness + version + build                            |
 | `/api/config`                | GET    | Effective model + context window                      |
+| `/api/usage`                 | GET    | Recorded token usage per preset/model and day         |
 | `/api/settings`              | GET    | Per-user default selection + connection status        |
 | `/api/settings`              | PUT    | Save the caller's default provider/model/key          |
 | `/api/models`                | GET    | Model picker options (all connections, or `?preset=`) |
@@ -252,7 +253,8 @@ summary when boxes are enabled.
 ## Environment
 
 - `LLM_PROVIDER` (`openai` default, or `anthropic`), `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TEMPERATURE`, `LLM_MAX_TOKENS`,
-  `LLM_MAX_COMPLETION_TOKENS`. `LLM_MODEL` is required for Anthropic; the base URL defaults to
+  `LLM_MAX_COMPLETION_TOKENS`, `LLM_PRESERVE_RECENT_TURNS` (6). `LLM_MODEL` is required for Anthropic; the base URL
+  defaults to
   `https://api.anthropic.com/v1` (OpenAI keeps `https://openrouter.ai/api/v1`). These are the "Server default"
   selection; users can override provider/model in Settings.
 - `RELAY_LLM_ALLOW_CUSTOM=1` enables user-supplied base URLs (SSRF surface; defaults to on for this single-user server).
@@ -269,7 +271,9 @@ summary when boxes are enabled.
   `RELAY_BOX_MAX_RUNNING`, `RELAY_BOX_MAX_CPUS`, `RELAY_BOX_MEMORY_BUDGET_MIB`,
   `RELAY_BOX_VM_OVERHEAD_MIB`, `RELAY_BOX_PAUSE_MS`, `RELAY_BOX_STOP_MS`, `RELAY_BOX_RETENTION_MS`,
   `RELAY_BOX_ACQUIRE_TIMEOUT_MS`, `RELAY_BOX_DATA_DIR`, `RELAY_BOX_CACHE_DIR`,
-  `RELAY_SESSION_WORKSPACE_ROOT`, `RELAY_BOX_GITHUB_TOKEN`, `RELAY_BOX_GIT_HOST`
+  `RELAY_SESSION_WORKSPACE_ROOT`, `RELAY_BOX_GITHUB_TOKEN` (falls back to `GITHUB_TOKEN`/`GH_TOKEN`),
+  `RELAY_BOX_GIT_HOST`. Per-box defaults override the profile: `RELAY_BOX_CPUS`, `RELAY_BOX_MEMORY_MIB`,
+  `RELAY_BOX_ROOT_DISK_MIB`
 
 ## Running
 

@@ -2,10 +2,9 @@ import { RelayClient } from "@vvtxn/client/client.ts";
 import { readStoredServerUrl } from "./storage.ts";
 
 /**
- * Fetch wrapper that always sends cookies.
- *
- * Auth is GitHub OAuth: the server issues an opaque `HttpOnly` session cookie,
- * so credential-bearing requests flow without changing API call sites.
+ * Fetch wrapper for the browser: same-origin requests carry no credentials
+ * beyond the stored server URL, because every request already runs as the
+ * machine's single local user.
  */
 function browserFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 	return fetch(input, init);

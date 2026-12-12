@@ -6,7 +6,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/vvtxn/relay/main/install.sh | sh
 #
-# Pin a version with RELAY_VERSION=v0.9.0. Uninstall with `relay remove`
+# Pin a version with RELAY_VERSION=v0.11.0. Uninstall with `relay remove`
 # (add --purge to delete ~/.relay as well).
 set -eu
 

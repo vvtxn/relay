@@ -19,7 +19,7 @@ web/
     ├── version.ts   # Display version
     ├── styles.css   # Layout + components, all colors via var(--relay-*)
     ├── api/
-    │   ├── client.ts      # RelayClient singleton (credentials: include, localStorage server URL)
+    │   ├── client.ts      # RelayClient singleton (server URL from localStorage)
     │   ├── storage.ts     # localStorage helpers (server URL, cwd, session id)
     │   ├── runtime.ts     # ManagedRuntime over @vvtxn/client's appLayer + runApi/fork/interrupt helpers
     │   ├── query-client.ts# QueryClient + query key helpers
@@ -45,7 +45,7 @@ web/
         ├── ChatView.tsx        # Message list + in-flight draft + auto-scroll
         ├── MessageView.tsx     # Turn with an `info` (user) or `brand` (agent) left border, tool panel below
         ├── Markdown.tsx        # markdown-it token stream → Solid vnodes (no innerHTML)
-        ├── CodeBlock.tsx       # Fenced code block highlighted by the shared Shiki instance
+        ├── CodeBlock.tsx       # Fenced code block as plain mono text with a language chip (no highlighter)
         ├── ToolBundle.tsx      # One collapsed row per run of tool calls; expanding lists every call
         ├── ToolCallRow.tsx     # Per-call row inside a bundle: tool accents, grep matches, output, diff
         ├── DiffBlock.tsx       # Unified diffs from prettyDiff() (same model + tokens as the TUI)
@@ -88,12 +88,12 @@ round trip. Keep these rules in mind:
 - The chat route's component is code-split (`lazyRouteComponent`): `markdown-it` and the chat components load with
   `SessionPage`, not at boot. `defaultPreload: "intent"` warms the chunk on link hover and the router awaits it before
   committing, so new work must not statically import `SessionPage` from `router.tsx`.
-- Both route loaders also **warm every query the shell reads before the route commits** (`me`, `config`, the workspace
+- Both route loaders also **warm every query the shell reads before the route commits** (`config`, the workspace
   picker, and the target workspace's session list). This is not just speed: Solid's resource-backed queries suspend the
   nearest Suspense boundary while their data is undefined, and the router's root/match boundaries fall back to the
   full-screen `BootScreen`. A query whose first read happens after commit would flash the boot screen.
-- `OverviewPage` seeds me/config/workspaces into the query cache, prefetches settings, and warms the recent session
-  lists, so the first shell render needs no fetches.
+- `OverviewPage` seeds config/workspace/workspaces into the query cache from its boot payload, prefetches settings,
+  and warms the recent session lists, so the first shell render needs no fetches.
 - Queries not needed for first paint stay lazy: the mention file list is only enabled while the picker is open
   (prefetched on composer focus).
 - Leaving a session stops its stream and invalidates that snapshot, so returning to it always refetches — the stream is
@@ -121,7 +121,8 @@ loaders never redirect on 401; genuine connectivity failures render `BootError` 
 
 ### Theming
 
-`packages/relay/core/theme.ts` is the single source of tokens; the CLI re-exports it from `#/tui/theme.ts`. It exports
+`packages/relay/core/theme.ts` is the single source of tokens; the CLI keeps a mutable CLI-local copy in
+`#/tui/theme.ts` (the palette is patched in place once at startup). It exports
 `lightTheme` alongside the dark default plus a `themes` map. `theme.ts` here calls `themeToCssVariables(themes[mode])`,
 applies `--relay-*` custom properties and `color-scheme` to `document.documentElement`, and tags `data-theme`.
 `state/theme.ts` holds the persisted preference (localStorage key `relay.theme`, dark default) and is applied before the
@@ -134,10 +135,9 @@ same font via `relay fonts install` — see `packages/relay/assets/fonts/README.
 
 ### Settings (`/s/:sessionId/settings` and `/settings`)
 
-`pages/SettingsPage.tsx` renders one `SettingsPanel` with tabs: **General** (Appearance palette cards) and **Models**
-(Connections full width, Default model, and the advanced custom-endpoint form). A fresh install with no connections
-lands on Models; everyone else starts on General. Models is a responsive two-column grid (one column below 980px), where
-Connections spans the width and its provider cards share a height with bottom-aligned actions. Sections are
+`pages/SettingsPage.tsx` renders one `SettingsPanel` with five nav sections: **Appearance** (palette cards),
+**Connections** (provider cards), **Default model**, **Usage**, and **Custom endpoint** (only when custom base URLs are
+allowed). A fresh install with no connections opens on Connections; everyone else starts on Appearance. Sections are
 self-contained components that read the shared TanStack queries. Both settings route loaders — and the sidebar chip's
 hover/focus — warm settings and model-catalog queries, so the panel paints without its Suspense fallback; that fallback
 is a progress bar rather than a text placeholder.
@@ -149,7 +149,7 @@ polls settings until the credential appears. Cancelling a pending sign-in calls 
 so the server's loopback listener closes instead of holding the port until its timeout.
 `PUT/DELETE /api/connections/:preset` manage API-key presets without
 touching the default selection. Credentials are encrypted server-side per user; the settings payload exposes only
-`connections: { kind, hint, expiresAt, accountId }[]` and never the secret.
+`connections: { preset, kind, hint, expiresAt, accountId }[]` and never the secret.
 
 The default-model section reads `GET /api/models` (no preset), which returns one group per connected subscription.
 Saving writes the preset/model/context through `PUT /api/settings`. The form re-hydrates only when the saved payload

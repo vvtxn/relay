@@ -18,7 +18,7 @@ Terminal-based coding agent with custom TUI framework.
 │   ├── local/              # Linux x64 single-executable packaging (@vvtxn/local)
 │   └── web/                # Solid + Vite SPA client (@vvtxn/web)
 │       └── src/            # Effect API layer, TanStack Query/Router, components
-├── scripts/                # Env loading and version bump scripts
+├── scripts/                # CLI launcher, env loading, build, and version scripts
 ├── install.sh              # curl installer (release executable → ~/.local/bin)
 ├── pnpm-workspace.yaml     # Workspace definition
 ├── vite.config.ts          # Workspace-wide Vite+ tooling (fmt/lint/check)
@@ -50,9 +50,10 @@ Effect (v4) is the runtime for asynchronous, concurrent, and resourceful code. T
 modules stay Effect-free on purpose.
 
 - **One runtime per long-lived process**: the web app owns a `ManagedRuntime`
-  (`packages/web/src/api/runtime.ts`); the server composes its Layers in `main.ts` (`HttpRouter.serve` +
-  `Layer.launch`). Libraries (`@vvtxn/relay`, `@vvtxn/client`) expose Effects, Layers, and Streams — they never run
-  them.
+  (`packages/web/src/api/runtime.ts`); the server builds the service layers once in `createServices`
+  (`packages/server/services.ts`), which owns their scope and exposes `shutdown()` for exit, then serves them through
+  `HttpRouter.serve` + `Layer.launch` in `main.ts`. Libraries (`@vvtxn/relay`, `@vvtxn/client`) expose Effects, Layers,
+  and Streams — they never run them.
 - **Where Effect lives**: `packages/server` (routing, handlers, RunManager, stores), node-side `packages/relay` (agent
   loop, tools, store contracts), `packages/web`, and `packages/client/services.ts` (the Effect layer over the promise
   transport).
@@ -105,8 +106,9 @@ the change, and remove it before finishing. There is no permanent test suite; CI
 
 The root `tsconfig.base.json` `compilerOptions` apply to every workspace package and enable strict settings beyond
 TypeScript's defaults: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`,
-`noFallthroughCasesInSwitch`, `allowUnreachableCode: false`, and `allowUnusedLabels: false`. Type-checking runs through
-`vp check` (tsgo), and Oxlint is the linter (configured in the root `vite.config.ts`); linting does not type-check.
+`noFallthroughCasesInSwitch`, `allowUnreachableCode: false`, and `allowUnusedLabels: false`. `vp check` runs the full
+project type-check (tsgo) plus Oxlint, which is configured type-aware (`lint.options.typeAware`/`typeCheck` in the root
+`vite.config.ts`).
 Prefer real guards over `!`; use `!` only where an invariant is already guaranteed.
 
 Code must also run under Node's native TypeScript type stripping: no enums, namespaces, parameter properties, or other
@@ -122,7 +124,8 @@ entry searches the working directory, then `~/.relay`. The profile only separate
 between the two builds — Relay is always fully local. `packages/relay/core/env-file.ts` owns the resolution.
 
 - `pnpm relay` — local backend (SQLite) under the `dev` profile; no accounts, no cloud credentials.
-- `.env.example` — template for every key; copy to `.env.dev` (source) or `~/.relay/.env.prod` (installed binary).
+- Every supported key is listed under Environment in `packages/server/AGENTS.md`; write the ones you need into
+  `.env.dev` (source) or `~/.relay/.env.prod` (installed binary).
 
 ### Skills
 
@@ -133,7 +136,8 @@ files live beside `SKILL.md` and are read through the `skill` tool's `path` argu
 - Also discovered: `~/.relay/skills`, compat `~/.claude/skills`, `~/.agents/skills`, and project `.claude/skills` /
   `.agents/skills` (ancestor walk). A later source overrides an earlier one with the same id.
 - `.relay/skills.json` adds extra sources: `{ "version": 1, "sources": ["./team-skills"], "catalogs": ["https://…/"] }`.
-  Catalog URLs serve an `index.json` of `{ name, version, files }`; downloads are cached under the server data dir.
+  Catalog URLs serve an `index.json` shaped `{ "skills": [ { "name", "version", "files" } ] }`; downloads are cached
+  under the server data dir.
 - Hide a skill from the model (still loadable by id) with `metadata: { relay/autoinvoke: false }`.
 - Skills are read from the original checkout, so they work inside box sessions even though clones exclude `.relay/`.
 
@@ -193,7 +197,8 @@ import { themeToCssVariables } from "@vvtxn/relay/core/theme.ts";
 ## Code Style Guidelines
 
 - **Language**: TypeScript with strict mode
-- **Runtime**: Node.js 26+ (native TypeScript; only the CLI is bundled)
+- **Runtime**: Node.js 26+ (native TypeScript; the CLI and the single-executable entry are bundled, the server runs
+  unbundled)
 - **Formatting**: Oxfmt via Vite+ (tabs, 120 line width, double quotes)
 - **Imports**: ES modules with `.ts` extensions and the `#/` package-import alias
 - **Naming**: camelCase for variables/functions, PascalCase for types/classes, UPPER_CASE for constants

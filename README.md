@@ -21,8 +21,9 @@ through [Vite+](https://viteplus.dev/).
 - **Streaming chat** — Real-time message rendering with live drafts and tool call cards
 - **Provider-neutral LLM API layer** — OpenAI-compatible `/chat/completions` endpoints (OpenRouter, OpenAI, local
   models, etc.) or the Anthropic Messages API, selected with `LLM_PROVIDER`
-- **Per-user provider & model selection** — OpenCode Go, OpenCode Console, OpenRouter, Anthropic, or a custom endpoint,
-  chosen in the web Settings page. Each API key is bound to its provider, and the server resolves the rest per run
+- **Per-user provider & model selection** — OpenCode Go (API key), Claude and ChatGPT (subscription sign-in), or a
+  custom endpoint, chosen in the web Settings page. Each credential is bound to its preset, and the server resolves the
+  rest per run
 - **Streaming agent loop** — Async generator that yields events for real-time UI updates as the LLM thinks and uses
   tools
 - **Built-in tools** — Bash, file read/write/edit, and grep for filesystem interaction
@@ -52,13 +53,13 @@ relay remove         # uninstall (keeps ~/.relay data)
 relay remove --purge # uninstall and delete ~/.relay
 ```
 
-Overrides: `RELAY_VERSION=v0.10.1` pins a tag, `RELAY_INSTALL_DIR=~/bin` changes the target directory. The installer
+Overrides: `RELAY_VERSION=v0.11.0` pins a tag, `RELAY_INSTALL_DIR=~/bin` changes the target directory. The installer
 builds nothing: it installs the prebuilt executable published by the release workflow.
 
 ### From source (all platforms)
 
-Requires [Node.js](https://nodejs.org/) v26.11.1+ (see `.node-version`) and [pnpm](https://pnpm.io/) v11+
-(`corepack enable` or the standalone installer). Clone the repository and run the same commands through pnpm:
+Requires [Node.js](https://nodejs.org/) v26.11.1+ (see `.node-version`) and [pnpm](https://pnpm.io/) v12+ (the
+workspace pins `pnpm@12.15.0`; `corepack enable` picks it up automatically). Clone the repository and run the same commands through pnpm:
 
 ```bash
 git clone https://github.com/vvtxn/relay.git
@@ -81,10 +82,11 @@ pnpm build:sea
 The executable needs no Node.js installation. It extracts its web/font assets and the Microsandbox runtime to
 `~/.relay/runtime/<version>` on first launch and runs the same fully local server as the CLI.
 
-Server settings (`serverUrl` for the terminal client) are configured in `~/.relay/config.json`. The terminal palette
-defaults to `auto`: it is derived from the terminal's foreground, background, and ANSI colors when the terminal
-answers color queries, and falls back to the dark Graphite palette otherwise. Set `theme` to `dark` or `light` in the
-config, or pass `relay --theme <auto|dark|light>` for one run (`RELAY_THEME` also works).
+The terminal's palette preference (`theme`) lives in `~/.relay/config.json`; `RELAY_SERVER_URL` overrides the server
+origin the terminal attaches to. The palette defaults to `auto`: it is derived from the terminal's foreground,
+background, and ANSI colors when the terminal answers color queries, and falls back to the built-in dark palette (light
+when `COLORFGBG` reports a light background) otherwise. Set `theme` to `dark` or `light` in the config, or pass
+`relay --theme <auto|dark|light>` for one run (`RELAY_THEME` also works).
 
 ## Running it
 
@@ -102,10 +104,11 @@ after the CLI exits, so the browser stays available.
 
 ### Manual configuration
 
-The installed binary reads `~/.relay/.env.prod`; a source checkout reads the repo's `.env.dev`. `.env.example`
-documents every key; the process environment always wins. Relay needs no cloud configuration: the database is always
-SQLite at `~/.relay/relay.db`, and there are no accounts. Set LLM provider defaults and box settings here; the LLM API
-key itself is entered in the web Settings page.
+The installed binary reads `~/.relay/.env.prod`; a source checkout reads the repo's `.env.dev`. Every supported key
+is documented in the server environment reference ([`packages/server/AGENTS.md`](packages/server/AGENTS.md#environment));
+unset keys keep their defaults, and the process environment always wins. Relay needs no cloud configuration: the
+database is always SQLite at `~/.relay/relay.db`, and there are no accounts. Set LLM provider defaults and box settings
+here; credentials themselves (an API key or a subscription sign-in) are entered in the web Settings page.
 
 ### Environments and databases
 
@@ -133,7 +136,7 @@ From source, use `pnpm relay <command>`.
 Dev and prod builds track their servers separately (`~/.relay/server-dev.json` and `~/.relay/server.json`), so `stop`,
 `status`, `web`, `serve`, `workspace`, and `fonts` work for both, and a source run never attaches to or stops the
 installed binary's server. The installed binary listens on `RELAY_PORT` (default `7433`); source runs default to `7444`,
-so both can run side by side. A taken port is a startup error unless `RELAY_PORT` is set.
+so both can run side by side. A taken port is a startup error; set `RELAY_PORT` to bind a different one.
 
 The terminal and the browser use the same font. The browser loads it automatically; for the terminal run
 `relay fonts install` and select the printed family in your terminal settings. `relay fonts status` reports whether it
@@ -221,16 +224,19 @@ box live; idle boxes pause first (services stay warm), then stop after a longer 
 - `profiles.ts` — `tiny` (1 vCPU / 2 GB), `small` (2 / 4 GB), `medium` (4 / 8 GB) with disk bundles
 - `workspace.ts` — reflink clone of the project working tree (including dirty/untracked state), linked-worktree handling
 - `workspaces.ts` — durable per-session workspaces, markers, and orphan cleanup
-- `sanitize.ts` — removes `.env*`, `.npmrc`, SSH/cloud credentials, and git URL credentials before the workspace is used
+- `sanitize.ts` — removes secret `.env*` files (keeping the `.env.example`/`.env.sample`/`.env.template` templates),
+  `.npmrc`, SSH/cloud credential files and directories, and git URL credentials before the workspace is used
 - `manifest.ts` — versioned `box.json` per pooled worker under `RELAY_BOX_DATA_DIR`; box identity never contains a session id
 - `microsandbox.ts` — the only module that imports the native Microsandbox SDK
 
-Boxes are enabled by default; set `RELAY_BOX=0` for explicitly unsandboxed host execution. See `.env.example` for
-profiles, budgets, idle timers, and image settings. The runtime prompt requires browser verification of rendered UI
+Boxes are enabled by default; set `RELAY_BOX=0` for explicitly unsandboxed host execution. The server environment
+reference ([`packages/server/AGENTS.md`](packages/server/AGENTS.md#environment)) lists the profile, budget, idle-timer,
+and image settings. The runtime prompt requires browser verification of rendered UI
 changes and exposes a `browser` tool that runs Playwright inside the managed box. A project can add
 `.relay/box.json` for its image, profile ceiling, and resource overrides. The agent starts at `tiny` and uses the `box`
 tool to resize before Playwright/browser tests, large builds, or multiple services. The default ceiling is `small`;
-set `RELAY_BOX_MAX_PROFILE=medium` and raise `RELAY_BOX_MEMORY_BUDGET_MIB` above 8 GiB to enable `medium`.
+set `RELAY_BOX_MAX_PROFILE=medium` and raise `RELAY_BOX_MEMORY_BUDGET_MIB` to at least 8320 MiB (the 8 GiB profile plus
+the 128 MiB VM overhead) to enable `medium`.
 
 Build the prepared toolchain image once (Node 26, pnpm, Playwright + Chromium, Playwright's ffmpeg recorder, system
 `ffmpeg`, git, GitHub CLI, ripgrep, build tools, databases):
@@ -262,11 +268,11 @@ Sessions are the working copies. Each session gets a durable clone of the projec
 approves the proof of work, and the user's local checkout is never modified. Sanitization removes host credentials from
 the clone, then SSH remotes are rewritten to HTTPS so the box's token-based git authentication works.
 
-In local mode the host's GitHub CLI session is mirrored into the box automatically: the server reads
-`gh auth token` at startup, keeps the token on the host, and Microsandbox substitutes it only for the project's git
-host and the GitHub API (defaults to the origin host, then `github.com`). Set `RELAY_BOX_GITHUB_TOKEN` (or
-`GITHUB_TOKEN`/`GH_TOKEN`) to override it. Cloud mode never reads the host's gh login; configure the token explicitly
-there. Without a token, local commits work but pushes fail.
+The host's GitHub CLI session is mirrored into the box automatically: the server reads `gh auth token` on every box
+lease (so a fresh `gh auth login` applies without restarting), keeps the token on the host, and Microsandbox substitutes
+it only for the project's git host and the GitHub API (defaults to the origin host, then `github.com`). Set
+`RELAY_BOX_GITHUB_TOKEN` (or `GITHUB_TOKEN`/`GH_TOKEN`) to override it. Without a token, commits work but pushes
+fail.
 
 ### `packages/relay/api/` — LLM Provider Layer
 
@@ -365,7 +371,8 @@ A thin TUI client of the server:
 
 A SolidJS single-page app served by the server (bundled `packages/web/dist`, or `RELAY_STATIC_DIR`):
 
-- **TanStack Query** owns REST server state (identity, workspaces, sessions, files) and mutations
+- **TanStack Query** owns REST server state (config, settings and models, workspaces, sessions, files, usage) and
+  mutations
 - **TanStack Router** puts the root overview (`/`), a workspace pane (`/w/<token>`), and the active session
   (`/s/:sessionId`) in the URL for deep links and history
 - **Effect** owns the live run: `Api` + `SessionStream` services, a reconnect loop with exponential backoff, and typed
@@ -375,8 +382,8 @@ A SolidJS single-page app served by the server (bundled `packages/web/dist`, or 
   workspace pane listing every thread for that directory with a search box, and chats stay at `/s/:id`. The sidebar
   renders workspaces as a collapsible tree showing the latest three threads each (with a `+N more…` link to the pane).
   New chats go to the active workspace, falling back to the last visited one (the server reuses an idle empty session).
-  "Add workspace" accepts an absolute path, validates it against the server (with an inline error when the directory is
-  missing or outside the allowed roots), and registers it immediately. "Hide" tombstones a workspace — its threads stay
+  "Add workspace" accepts an absolute path, validates it against the server (with an inline error when the path is
+  relative, missing, or not a directory), and registers it immediately. "Hide" tombstones a workspace — its threads stay
   reachable and re-adding it or starting a chat there restores it. Workspaces whose directory has since been deleted
   are flagged as `missing`. Projects can also be added from the terminal with `relay workspace add [path]`, which
   attaches to the running server without opening the TUI.
@@ -421,9 +428,10 @@ Tag-based releases via GitHub Actions (`.github/workflows/release.yml`):
 
 Relay reads its configuration from the runtime environment (loaded from `.env.<profile>`: `.env.dev` for source runs,
 `~/.relay/.env.prod` for the release). The server-wide `LLM_PROVIDER`/`LLM_BASE_URL`/`LLM_MODEL` are the fallback
-("Server default"). Each user picks a provider preset and model in the web Settings page; the LLM API key is per user,
-encrypted at rest, kept in local files by default, and bound to the selected preset. `RELAY_SETTINGS_STORE=database`
-keeps it in the database instead.
+("Server default"). Each user picks a provider preset and model in the web Settings page. Credentials are per preset —
+an API key, or OAuth tokens for Claude/ChatGPT — encrypted at rest (AES-256-GCM under a master key) and kept in local
+files by default. `RELAY_SETTINGS_STORE=database` stores them in the database instead and requires `RELAY_SECRET_KEY` or
+`RELAY_SECRET_KEY_FILE`; the server refuses to start without one.
 
 ## License
 

@@ -25,7 +25,7 @@ Box payloads (`BoxSummary`, `BoxListResponse`, `CreateBoxRequest`, `BoxResizeReq
 The single source of truth for the server↔client contract. All types are plain JSON so any runtime can consume them.
 REST payloads cover health (version, build — dev vs. installed), per-user settings
 (`SettingsResponse` carries the default selection plus masked `connections`), model/config info (`ConfigResponse`
-exposes the server's `provider` and `model`), workspace, sessions CRUD, files, boxes, and subscription OAuth
+exposes the caller's resolved `provider` and `model`), workspace, sessions CRUD, files, boxes, and subscription OAuth
 (`OAuthStartResponse`, paste completion, connection management). `SendMessageRequest` accepts an optional
 `model: LlmModelSelection | null` that overrides the thread's model for that message and sticks to the session;
 `null` clears the override so the account default applies again. It also accepts optional `attachments:

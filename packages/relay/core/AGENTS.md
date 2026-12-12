@@ -14,7 +14,9 @@ core/
 ├── diff-view.ts          # prettyDiff(): shared diff rows + theme-token color contract for TUI and web
 ├── theme.ts              # Graphite/Silver design tokens (incl. per-tool accents) shared by terminal + web clients
 ├── fonts.ts              # Shared font identity: web faces, CSS stack, terminal install files
-├── assets/fonts/         # Bundled font files + license (see its README for the swap procedure)
+├── artifacts.ts          # AttachmentRef + artifact URL helpers (browser-pure)
+├── command.ts            # Child-process helpers (spawn/run)
+├── server-state.ts       # Dev/prod server state + log paths
 ├── paths.ts              # relayDir(), homeDir() helpers
 ├── context.ts            # Context trimming (token estimation, turn-based truncation)
 ├── llm-presets.ts        # Browser-pure provider presets, model lists, auth styles, and selection resolution
@@ -42,14 +44,19 @@ core/
 │   ├── read.ts           # File reading (line-range offset/limit)
 │   ├── write.ts          # File writing
 │   ├── edit.ts           # File editing (find-and-replace)
-│   ├── diff.ts           # Unified diff generation via git diff
+│   ├── diff.ts           # Pure-TypeScript Myers diff (generateDiff) with git-style headers
 │   └── grep.ts           # Text search (ripgrep-style)
 └── sessions/             # Session persistence
     ├── index.ts          # Public exports
-    ├── manager.ts        # Session CRUD (create, list, load, save, delete)
+    ├── db.ts             # DatabaseSessionStore (Effect SQL; schema comes from database.ts)
+    ├── file.ts           # FileSessionStore (JSONL fallback)
+    ├── manager.ts        # JSONL session CRUD (create, list, load, save, delete)
+    ├── normalize.ts      # Legacy entry normalization
     ├── paths.ts          # Session storage paths (~/.relay/sessions/)
     └── types.ts          # Session types + Effect-based handle/store contracts
 ```
+
+Font files live at package level in `packages/relay/assets/fonts/` (with their license), not under `core/`.
 
 ## Key Concepts
 
@@ -114,7 +121,7 @@ Shared across all clients (TUI, web). Deliberately dependency-free so browser bu
 `theme.ts` and `fonts.ts`) must never gain an Effect or `node:` dependency:
 
 - `UIToolCall` — Display-ready tool call with summarized args, formatted output, optional `diff`, and `isError` flag
-- `UIMessage` — Client-agnostic chat message (`user` or `agent` with tool calls)
+- `UIMessage` — Client-agnostic chat message (`user`, `agent` with tool calls, or a `system` notice)
 - `entriesToUIMessages()` — Converts session entries into UIMessages, folding tool results into their calls
 - `stripAttachedContext()` — Removes `@mention` attached-context blocks from user content
 - `createUIToolCall()` — Creates a UIToolCall from tool name and JSON args
@@ -205,7 +212,7 @@ Skills are reusable Markdown instruction bundles, advertised to the model as a c
   loadable by id but hides it from the model.
 - `.relay/skills.json` (`{ "version": 1, "sources": [...], "catalogs": [...] }`) strictly parses unknown fields as
   errors. Relative sources resolve against the project; `~/` against the home directory. Catalog URLs point at an
-  `index.json` listing `{ name, version, files }`; skills are downloaded to `<cacheDir>/<hash>/<name>` and re-fetched
+  `index.json` shaped `{ "skills": [ { "name", "version", "files" } ] }`; skills are downloaded to `<cacheDir>/<hash>/<name>` and re-fetched
   only when `version` changes. The server passes `RELAY_DATA_DIR/skills-cache`; the library defaults to
   `~/.relay/skills-cache`.
 - `skillsAdvertisement(skills)` renders one line per advertised skill for `extraInstructions`; full bodies stay out of
@@ -219,7 +226,8 @@ Skills are reusable Markdown instruction bundles, advertised to the model as a c
 `trimContext()` in `context.ts` trims messages to fit a token budget:
 
 1. Group messages into turns (system, user, assistant+tool results)
-2. If over budget: summarize old tool results (preview first 3 lines)
+2. If over budget: collapse old turns into one `[previous turn]` message (200-char user / 100-char assistant
+   previews plus per-tool result summaries)
 3. If still over: drop oldest droppable turns (preserving recent turns)
 
 ### Session Management

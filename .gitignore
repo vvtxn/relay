@@ -22,7 +22,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # and the committed template
 .env
 .env.*
-!.env.example
 .ampignore
 
 # caches
