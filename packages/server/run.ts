@@ -1,11 +1,17 @@
 import { Cause, Effect, Exit, Fiber, Queue, Ref, Stream } from "effect";
+import { join } from "node:path";
 import type { BoxManager, BoxSettings } from "@vvtxn/box/types.ts";
 import type { WorkspaceManager } from "@vvtxn/box/workspaces.ts";
 import { DisabledBoxManager } from "@vvtxn/box/manager.ts";
 import { resolveProjectBoxSettings } from "@vvtxn/box/config.ts";
 import { isPreparedBoxImage } from "@vvtxn/box/images.ts";
 import { clampBoxSettings, profileForSettings } from "@vvtxn/box/profiles.ts";
-import { createDelegateTool, createToolRegistry, createWorkspaceTools } from "@vvtxn/relay/core/tools/index.ts";
+import {
+	createDelegateTool,
+	createSkillTool,
+	createToolRegistry,
+	createWorkspaceTools,
+} from "@vvtxn/relay/core/tools/index.ts";
 import { expandMentions, validateWorkspacePath } from "@vvtxn/relay/core/workspace.ts";
 import {
 	entriesToMessages,
@@ -16,6 +22,7 @@ import {
 import { type AgentEvent, run } from "@vvtxn/relay/core/agent.ts";
 import { attempt, causeMessage, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import { buildSystemPrompt } from "@vvtxn/relay/core/prompts.ts";
+import { discoverSkills, skillsAdvertisement, type Skill } from "@vvtxn/relay/core/skills.ts";
 import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import type { UsageDelta } from "@vvtxn/relay/core/sessions/index.ts";
 import type { ImagePart } from "@vvtxn/relay/api/types.ts";
@@ -31,6 +38,21 @@ import type { RunLlm } from "./llm.ts";
 type Subscriber = (event: ServerEvent) => void;
 type RunFinishReason = Extract<ServerEvent, { type: "run_finished" }>["reason"];
 type DraftToolCall = RunStateEvent["toolCalls"][number];
+
+/**
+ * Discovers skills for a run, downgrading failures to a warning: a broken
+ * `.relay/skills.json` or an unreachable catalog must never block the agent.
+ */
+function loadSkills(projectRoot: string, cacheDir: string, sessionId: string): Effect.Effect<Skill[]> {
+	return attempt(() => discoverSkills(projectRoot, { cacheDir })).pipe(
+		Effect.catch((error) =>
+			Effect.sync(() => {
+				console.warn(`relay run ${sessionId}: could not load skills: ${error.message}`);
+				return [] as Skill[];
+			}),
+		),
+	);
+}
 
 /** Mutable run state, owned by the run's fiber and read by snapshot/handlers. */
 interface RunState {
@@ -452,6 +474,7 @@ export class RunManager {
 			const storedCwd = handle.getHeader().cwd;
 			const ownerId = session.ownerId ?? "";
 			let cwd: string;
+			let projectRoot: string;
 			let boxSettings: BoxSettings | null = null;
 			let boxImage: string | null = null;
 			let sandbox: SandboxProvider | null = null;
@@ -488,6 +511,7 @@ export class RunManager {
 					onPhase: setPhase,
 				});
 				cwd = workspace.hostPath;
+				projectRoot = project.path;
 			} else {
 				const workspace = yield* attempt(() => validateWorkspacePath(storedCwd, config.workspaceRoots));
 				if (!workspace.ok) {
@@ -496,7 +520,13 @@ export class RunManager {
 					);
 				}
 				cwd = workspace.path;
+				projectRoot = workspace.path;
 			}
+
+			// Skills come from the original checkout (the box clone excludes
+			// `.relay/`), so they are discovered before the run's workspace tools
+			// are built. A broken config or catalog never blocks the run.
+			const skills = yield* loadSkills(projectRoot, join(config.dataDir, "skills-cache"), sessionId);
 
 			setPhase("running");
 
@@ -557,7 +587,11 @@ export class RunManager {
 					signal: abort.signal,
 					sessionId,
 				});
-				const baseTools = [...workspaceTools, delegate];
+				const baseTools = [
+					...workspaceTools,
+					...(skills.length > 0 ? [createSkillTool(skills)] : []),
+					delegate,
+				];
 				const sandboxTools =
 					sandbox && boxImage
 						? [
@@ -568,6 +602,7 @@ export class RunManager {
 				// The sandbox is the shell/browser boundary: boxed runs are
 				// unrestricted inside it, and host runs are explicitly unsandboxed.
 				const tools = createToolRegistry([...baseTools, ...sandboxTools]);
+				const skillsContext = skillsAdvertisement(skills);
 				const systemPrompt = buildSystemPrompt({
 					mode: "main",
 					...(sandbox && boxSettings && boxImage
@@ -581,6 +616,7 @@ export class RunManager {
 								},
 							}
 						: { host: true }),
+					...(skillsContext ? { extraInstructions: skillsContext } : {}),
 				});
 
 				// The agent loop is a Stream of events; the run fiber consumes it and

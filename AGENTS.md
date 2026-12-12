@@ -133,6 +133,19 @@ current worktree root, then the main worktree root, so linked worktrees pick up 
 
 There are no development/production env files and no `RELAY_ENV` mode.
 
+### Skills
+
+Skills are reusable Markdown instructions the agent advertises and loads on demand (OpenCode/Pi-style). Put one in
+`.relay/skills/<id>/SKILL.md` (or a flat `.relay/skills/<id>.md`) with frontmatter `name` and `description`; supporting
+files live beside `SKILL.md` and are read through the `skill` tool's `path` argument.
+
+- Also discovered: `~/.relay/skills`, compat `~/.claude/skills`, `~/.agents/skills`, and project `.claude/skills` /
+  `.agents/skills` (ancestor walk). A later source overrides an earlier one with the same id.
+- `.relay/skills.json` adds extra sources: `{ "version": 1, "sources": ["./team-skills"], "catalogs": ["https://…/"] }`.
+  Catalog URLs serve an `index.json` of `{ name, version, files }`; downloads are cached under the server data dir.
+- Hide a skill from the model (still loadable by id) with `metadata: { relay/autoinvoke: false }`.
+- Skills are read from the original checkout, so they work inside box sessions even though clones exclude `.relay/`.
+
 ### Build & Version
 
 - **Build web app + CLI bundle**: `pnpm build`

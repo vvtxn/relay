@@ -102,6 +102,7 @@ export type { TrimOptions } from "./core/context.ts";
 // Tools
 export {
 	createDelegateTool,
+	createSkillTool,
 	createToolRegistry,
 	createWorkspaceTools,
 	defaultTools,
@@ -162,6 +163,15 @@ export { serverLogPath, serverStatePath } from "./core/server-state.ts";
 // System prompt (shared default + compact builder)
 export { buildSystemPrompt, SYSTEM_PROMPT } from "./core/system-prompt.ts";
 export type { BuildSystemPromptOptions, SystemPromptMode } from "./core/system-prompt.ts";
+
+export {
+	discoverSkills,
+	parseSkillsConfig,
+	readSkillsConfig,
+	skillsAdvertisement,
+	splitFrontmatter,
+} from "./core/skills.ts";
+export type { DiscoverSkillsOptions, Skill, SkillsConfig } from "./core/skills.ts";
 
 // Workspace helpers (filesystem operations rooted at an explicit directory)
 export {

@@ -66,6 +66,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
 	grep: "grep",
 	bash: "run",
 	delegate: "delegate",
+	skill: "skill",
 };
 
 export function getToolDisplayName(name: string): string {
@@ -99,6 +100,11 @@ export function summarizeToolArgs(name: string, args: string): string {
 						?.trim() ?? "";
 				const label = description || firstLine || args;
 				return label.length > 80 ? `${label.slice(0, 80)}...` : label;
+			}
+			case "skill": {
+				const id = typeof parsed.id === "string" ? parsed.id : "";
+				const path = typeof parsed.path === "string" && parsed.path ? ` ${parsed.path}` : "";
+				return `${id}${path}`.trim() || args;
 			}
 			default:
 				return Object.entries(parsed as Record<string, unknown>)

@@ -32,12 +32,14 @@ core/
 │   └── service.ts        # authenticate(): provider + user store → AuthenticatedUser
 ├── prompts.ts            # buildSystemPrompt(): compact identity, rules, workspace/safety context
 ├── system-prompt.ts      # SYSTEM_PROMPT default; re-exports the builder
+├── skills.ts             # Skill discovery (.relay/skills, compat dirs, HTTP catalogs) + advertisement
 ├── workspace.ts          # Workspace-rooted fs helpers: expandMentions, listProjectFiles, git metadata
 ├── workspace-token.ts    # URL-safe workspace path tokens shared by the web routes and CLI deep links
 ├── tools/                # Tool system
 │   ├── index.ts          # Tool exports, defaultTools registry, createWorkspaceTools
 │   ├── types.ts          # Tool, ToolRegistry, ToolResult, ToolError types; defineTool helper
 │   ├── delegate.ts       # createDelegateTool: read-only subagent factory over the agent loop
+│   ├── skill.ts          # createSkillTool: lazily loads a skill's instructions / supporting files
 │   ├── bash.ts           # Shell command execution (createBashTool factory, optional cwd, scrubbed env)
 │   ├── read.ts           # File reading (line-range offset/limit)
 │   ├── write.ts          # File writing
@@ -185,6 +187,29 @@ loops (`maxConcurrency`, default 3). The server wires one per run with `read_fil
 
 `SYSTEM_PROMPT` in `system-prompt.ts` is the shared default: `buildSystemPrompt({ mode: "main" })`. The server builds
 the prompt per run with its box/host context.
+
+### Skills (`skills.ts`, `tools/skill.ts`)
+
+Skills are reusable Markdown instruction bundles, advertised to the model as a compact list and loaded on demand:
+
+- Discovery (`discoverSkills`) scans, in increasing precedence (a later id wins): `~/.claude/skills`,
+  `~/.agents/skills`, `~/.relay/skills`; project `.claude/skills` and `.agents/skills` from the farthest ancestor down;
+  project `.relay/skills` from the farthest ancestor down; then extra `sources` from `.relay/skills.json`.
+- A source accepts root-level `*.md` files (`<id>.md`) and directories containing `SKILL.md` (`<id>/SKILL.md`, with
+  supporting files beside it). Ids are path-derived and case-sensitive; hidden entries and `node_modules` are skipped.
+- Frontmatter supplies `name`, `description` (required for advertisement), and autoinvoke. `metadata.relay/autoinvoke`
+  wins, then OpenCode's `metadata.opencode/autoinvoke`, then `disable-model-invocation`; a false value keeps the skill
+  loadable by id but hides it from the model.
+- `.relay/skills.json` (`{ "version": 1, "sources": [...], "catalogs": [...] }`) strictly parses unknown fields as
+  errors. Relative sources resolve against the project; `~/` against the home directory. Catalog URLs point at an
+  `index.json` listing `{ name, version, files }`; skills are downloaded to `<cacheDir>/<hash>/<name>` and re-fetched
+  only when `version` changes. The server passes `RELAY_DATA_DIR/skills-cache`; the library defaults to
+  `~/.relay/skills-cache`.
+- `skillsAdvertisement(skills)` renders one line per advertised skill for `extraInstructions`; full bodies stay out of
+  context. `createSkillTool(skills)` returns the `skill` tool: `id` loads the body plus its base directory and up to ten
+  supporting paths, and an optional `path` reads one supporting file confined to the skill directory via
+  `resolveRealWithinRoot`. The tool runs on the host, so skills inside `.relay/` work even when a box clone excludes it.
+- The server wires discovery and the tool in `RunManager`; subagents do not receive it.
 
 ### Context Management
 

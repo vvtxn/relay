@@ -131,6 +131,15 @@ export { buildSystemPrompt, SYSTEM_PROMPT } from "./system-prompt.ts";
 export type { BuildSystemPromptOptions, SystemPromptMode } from "./system-prompt.ts";
 
 export {
+	discoverSkills,
+	parseSkillsConfig,
+	readSkillsConfig,
+	skillsAdvertisement,
+	splitFrontmatter,
+} from "./skills.ts";
+export type { DiscoverSkillsOptions, Skill, SkillsConfig } from "./skills.ts";
+
+export {
 	expandMentions,
 	getGitBranch,
 	isGitRepo,
