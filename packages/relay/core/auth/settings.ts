@@ -1,37 +1,11 @@
-import type { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
+import type { SqlError } from "effect/sql/SqlError";
 import type { ProviderKind } from "#/api/types.ts";
 import type { DatabaseClient } from "../database.ts";
-import { storeEffect, type StoreError } from "../effect.ts";
+import { sqlEffect } from "../database.ts";
+import { type StoreError, storeEffect } from "../effect.ts";
 import { DEFAULT_PRESET_ID } from "../llm-presets.ts";
 import { type SecretCipher, userSettingsAad } from "./secret.ts";
-
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS user_settings (
-	user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-	llm_api_key TEXT,
-	llm_api_key_hint TEXT,
-	llm_preset TEXT,
-	llm_provider TEXT,
-	llm_base_url TEXT,
-	llm_model TEXT,
-	llm_context_tokens INTEGER,
-	llm_key_preset TEXT,
-	llm_credentials TEXT,
-	updated_at TEXT NOT NULL
-);
-`;
-
-/** Columns added after the original table; applied with ALTER for old databases. */
-const ADDED_COLUMNS: ReadonlyArray<readonly [name: string, type: string]> = [
-	["llm_api_key_hint", "TEXT"],
-	["llm_preset", "TEXT"],
-	["llm_provider", "TEXT"],
-	["llm_base_url", "TEXT"],
-	["llm_model", "TEXT"],
-	["llm_context_tokens", "INTEGER"],
-	["llm_key_preset", "TEXT"],
-	["llm_credentials", "TEXT"],
-];
 
 /** The per-user LLM selection. Provider-independent: presets imply a provider
  * and base URL, while `custom` stores them explicitly. */
@@ -223,266 +197,247 @@ export interface DatabaseUserSettingsStoreOptions {
 }
 
 /**
- * Database-backed per-user settings. The LLM API key is stored encrypted
- * (AES-GCM, owner-bound AAD) because the database may be remote: a leaked
- * database or database token yields ciphertext only.
+ * Database-backed per-user settings. Credentials are stored encrypted (AES-GCM,
+ * owner-bound AAD), so a leaked database file yields ciphertext only.
  */
 export class DatabaseUserSettingsStore implements UserSettingsStore {
 	private readonly client: DatabaseClient;
 	private readonly cipher: SecretCipher;
-	private readonly schemaReady: Promise<void>;
-	/** One settings document per user: serialize read-modify-write saves. */
-	private readonly serialize = createKeyedSerializer();
+	/** One settings row per user: serialize whole-row read-modify-write saves. */
+	private readonly writes = Semaphore.makeUnsafe(1);
 
 	constructor(options: DatabaseUserSettingsStoreOptions) {
 		this.client = options.client;
 		this.cipher = options.cipher;
-		this.schemaReady = this.initialize();
 	}
 
-	/** Resolves once the store's schema has been initialized. */
+	/** The schema is created by the database layer's migrations. */
 	get ready(): Effect.Effect<void, StoreError> {
-		return storeEffect(() => this.schemaReady);
+		return Effect.void;
 	}
 
 	getLlm(userId: string): Effect.Effect<UserLlmRecord, StoreError> {
-		return storeEffect(async () => {
-			await this.schemaReady;
-			const row = await this.readRow(userId);
-			const settings = parseSettingsRow(row);
-			const credential = await this.credentialFromRow(userId, row, settings.preset);
-			return {
-				settings,
-				keyPreset: credential ? settings.preset : null,
-				apiKey: credential?.kind === "api-key" ? credential.apiKey : null,
-			};
-		});
-	}
-
-	getLlmStatus(userId: string): Effect.Effect<UserLlmStatus, StoreError> {
-		return storeEffect(async () => {
-			await this.schemaReady;
-			const row = await this.readRow(userId);
-			const settings = parseSettingsRow(row);
-			return statusFromRow(row, settings);
-		});
-	}
-
-	getCredential(userId: string, preset: string): Effect.Effect<LlmCredential | null, StoreError> {
-		return storeEffect(async () => {
-			await this.schemaReady;
-			const row = await this.readRow(userId);
-			return await this.credentialFromRow(userId, row, preset);
-		});
-	}
-
-	setCredential(userId: string, preset: string, credential: LlmCredential | null): Effect.Effect<void, StoreError> {
-		return storeEffect(() =>
-			this.serialize(userId, async () => {
-				await this.schemaReady;
-				const row = await this.readRow(userId);
-				const credentials = parseCredentialMap(row?.llm_credentials);
-				if (credential) credentials[preset] = await this.encryptCredential(userId, credential);
-				else delete credentials[preset];
-				await this.writeCredentials(userId, credentials, row);
+		const cipher = this.cipher;
+		return sqlEffect(this.client, (sql) =>
+			Effect.gen(function* () {
+				const row = yield* readRow(sql, userId);
+				const settings = parseSettingsRow(row);
+				const credential = yield* credentialFromRow(cipher, userId, row, settings.preset);
+				return {
+					settings,
+					keyPreset: credential ? settings.preset : null,
+					apiKey: credential?.kind === "api-key" ? credential.apiKey : null,
+				};
 			}),
 		);
 	}
 
+	getLlmStatus(userId: string): Effect.Effect<UserLlmStatus, StoreError> {
+		return sqlEffect(this.client, (sql) =>
+			Effect.gen(function* () {
+				const row = yield* readRow(sql, userId);
+				return statusFromRow(row, parseSettingsRow(row));
+			}),
+		);
+	}
+
+	getCredential(userId: string, preset: string): Effect.Effect<LlmCredential | null, StoreError> {
+		const cipher = this.cipher;
+		return sqlEffect(this.client, (sql) =>
+			Effect.gen(function* () {
+				const row = yield* readRow(sql, userId);
+				return yield* credentialFromRow(cipher, userId, row, preset);
+			}),
+		);
+	}
+
+	setCredential(userId: string, preset: string, credential: LlmCredential | null): Effect.Effect<void, StoreError> {
+		const cipher = this.cipher;
+		const writes = this.writes;
+		return sqlEffect(this.client, (sql) =>
+			writes.withPermits(1)(
+				Effect.gen(function* () {
+					const row = yield* readRow(sql, userId);
+					const credentials = parseCredentialMap(row?.llm_credentials);
+					if (credential) credentials[preset] = yield* encryptCredential(cipher, userId, credential);
+					else delete credentials[preset];
+					yield* writeCredentials(sql, userId, credentials, row);
+				}),
+			),
+		);
+	}
+
 	listCredentials(userId: string): Effect.Effect<CredentialStatus[], StoreError> {
-		return storeEffect(async () => {
-			await this.schemaReady;
-			const row = await this.readRow(userId);
-			const credentials = parseCredentialMap(row?.llm_credentials);
-			const statuses = Object.entries(credentials).map(([preset, record]) =>
-				credentialStatusFrom(preset, record),
-			);
-			const legacy = asString(row?.llm_api_key);
-			if (legacy) {
-				const preset = effectiveKeyPreset(asString(row?.llm_key_preset));
-				if (!credentials[preset]) {
-					statuses.push({
-						preset,
-						kind: "api-key",
-						hint: asString(row?.llm_api_key_hint),
-						expiresAt: null,
-						accountId: null,
-					});
+		return sqlEffect(this.client, (sql) =>
+			Effect.gen(function* () {
+				const row = yield* readRow(sql, userId);
+				const credentials = parseCredentialMap(row?.llm_credentials);
+				const statuses = Object.entries(credentials).map(([preset, record]) =>
+					credentialStatusFrom(preset, record),
+				);
+				const legacy = asString(row?.llm_api_key);
+				if (legacy) {
+					const preset = effectiveKeyPreset(asString(row?.llm_key_preset));
+					if (!credentials[preset]) {
+						statuses.push({
+							preset,
+							kind: "api-key",
+							hint: asString(row?.llm_api_key_hint),
+							expiresAt: null,
+							accountId: null,
+						});
+					}
 				}
-			}
-			return statuses;
-		});
+				return statuses;
+			}),
+		);
 	}
 
 	setLlm(userId: string, patch: UserLlmPatch): Effect.Effect<void, StoreError> {
-		return storeEffect(() => this.serialize(userId, () => this.setLlmPromise(userId, patch)));
+		const cipher = this.cipher;
+		const writes = this.writes;
+		return sqlEffect(this.client, (sql) =>
+			writes.withPermits(1)(
+				Effect.gen(function* () {
+					const row = yield* readRow(sql, userId);
+					const current = parseSettingsRow(row);
+					const credentials = parseCredentialMap(row?.llm_credentials);
+
+					// Legacy single-key columns stay in sync for older clients, while the
+					// credentials map is the durable per-preset store.
+					let encrypted = asString(row?.llm_api_key);
+					let hint = asString(row?.llm_api_key_hint);
+					let keyPreset = encrypted ? effectiveKeyPreset(asString(row?.llm_key_preset)) : null;
+
+					if (patch.apiKey !== undefined) {
+						if (patch.apiKey === null) {
+							delete credentials[patch.preset];
+							if (keyPreset === patch.preset) {
+								encrypted = null;
+								hint = null;
+								keyPreset = null;
+							}
+						} else {
+							const record = yield* encryptCredential(cipher, userId, {
+								kind: "api-key",
+								apiKey: patch.apiKey,
+							});
+							credentials[patch.preset] = record;
+							encrypted = record.secret;
+							hint = record.hint;
+							keyPreset = patch.preset;
+						}
+					}
+
+					const settings: UserLlmSettings = {
+						preset: patch.preset,
+						provider: patch.provider !== undefined ? patch.provider : current.provider,
+						baseURL: patch.baseURL !== undefined ? patch.baseURL : current.baseURL,
+						model: patch.model !== undefined ? patch.model : current.model,
+						contextTokens: patch.contextTokens !== undefined ? patch.contextTokens : current.contextTokens,
+					};
+
+					yield* sql`INSERT INTO user_settings (
+							user_id, llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
+							llm_model, llm_context_tokens, llm_key_preset, llm_credentials, updated_at
+						) VALUES (
+							${userId}, ${encrypted}, ${hint}, ${settings.preset}, ${settings.provider},
+							${settings.baseURL}, ${settings.model}, ${settings.contextTokens}, ${keyPreset},
+							${Object.keys(credentials).length > 0 ? JSON.stringify(credentials) : null},
+							${new Date().toISOString()}
+						)
+						ON CONFLICT(user_id) DO UPDATE SET
+							llm_api_key = excluded.llm_api_key,
+							llm_api_key_hint = excluded.llm_api_key_hint,
+							llm_preset = excluded.llm_preset,
+							llm_provider = excluded.llm_provider,
+							llm_base_url = excluded.llm_base_url,
+							llm_model = excluded.llm_model,
+							llm_context_tokens = excluded.llm_context_tokens,
+							llm_key_preset = excluded.llm_key_preset,
+							llm_credentials = excluded.llm_credentials,
+							updated_at = excluded.updated_at`;
+				}),
+			),
+		);
 	}
+}
 
-	private async setLlmPromise(userId: string, patch: UserLlmPatch): Promise<void> {
-		await this.schemaReady;
-		const row = await this.readRow(userId);
-		const current = parseSettingsRow(row);
-		const credentials = parseCredentialMap(row?.llm_credentials);
+type SettingsRow = Record<string, unknown>;
 
-		// Legacy single-key columns stay in sync for older clients, while the
-		// credentials map is the durable per-preset store.
-		let encrypted = asString(row?.llm_api_key);
-		let hint = asString(row?.llm_api_key_hint);
-		let keyPreset = encrypted ? effectiveKeyPreset(asString(row?.llm_key_preset)) : null;
+const SETTINGS_COLUMNS = `llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
+	llm_model, llm_context_tokens, llm_key_preset, llm_credentials`;
 
-		if (patch.apiKey !== undefined) {
-			if (patch.apiKey === null) {
-				delete credentials[patch.preset];
-				if (keyPreset === patch.preset) {
-					encrypted = null;
-					hint = null;
-					keyPreset = null;
-				}
-			} else {
-				const record = await this.encryptCredential(userId, { kind: "api-key", apiKey: patch.apiKey });
-				credentials[patch.preset] = record;
-				encrypted = record.secret;
-				hint = record.hint;
-				keyPreset = patch.preset;
-			}
-		}
+/** The caller's settings row, if they have one. */
+function readRow(sql: DatabaseClient, userId: string): Effect.Effect<SettingsRow | undefined, SqlError> {
+	return sql`SELECT ${sql.literal(SETTINGS_COLUMNS)} FROM user_settings WHERE user_id = ${userId}`.pipe(
+		Effect.map((rows) => rows[0]),
+	);
+}
 
-		const settings: UserLlmSettings = {
-			preset: patch.preset,
-			provider: patch.provider !== undefined ? patch.provider : current.provider,
-			baseURL: patch.baseURL !== undefined ? patch.baseURL : current.baseURL,
-			model: patch.model !== undefined ? patch.model : current.model,
-			contextTokens: patch.contextTokens !== undefined ? patch.contextTokens : current.contextTokens,
-		};
-
-		await this.client.execute({
-			sql: `INSERT INTO user_settings (
-					user_id, llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
-					llm_model, llm_context_tokens, llm_key_preset, llm_credentials, updated_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT(user_id) DO UPDATE SET
-					llm_api_key = excluded.llm_api_key,
-					llm_api_key_hint = excluded.llm_api_key_hint,
-					llm_preset = excluded.llm_preset,
-					llm_provider = excluded.llm_provider,
-					llm_base_url = excluded.llm_base_url,
-					llm_model = excluded.llm_model,
-					llm_context_tokens = excluded.llm_context_tokens,
-					llm_key_preset = excluded.llm_key_preset,
-					llm_credentials = excluded.llm_credentials,
-					updated_at = excluded.updated_at`,
-			args: [
-				userId,
-				encrypted,
-				hint,
-				settings.preset,
-				settings.provider,
-				settings.baseURL,
-				settings.model,
-				settings.contextTokens,
-				keyPreset,
-				Object.keys(credentials).length > 0 ? JSON.stringify(credentials) : null,
-				new Date().toISOString(),
-			],
-		});
-	}
-
-	/** Decrypts one preset's credential, falling back to a legacy single key. */
-	private async credentialFromRow(
-		userId: string,
-		row: Record<string, unknown> | undefined,
-		preset: string,
-	): Promise<LlmCredential | null> {
+/** Decrypts one preset's credential, falling back to a legacy single key. */
+function credentialFromRow(
+	cipher: SecretCipher,
+	userId: string,
+	row: SettingsRow | undefined,
+	preset: string,
+): Effect.Effect<LlmCredential | null, StoreError> {
+	return Effect.gen(function* () {
 		const record = parseCredentialMap(row?.llm_credentials)[preset];
-		if (record) return await this.decryptCredential(userId, record);
+		if (record) return yield* decryptCredential(cipher, userId, record);
 		const legacy = asString(row?.llm_api_key);
 		if (!legacy) return null;
 		if (effectiveKeyPreset(asString(row?.llm_key_preset)) !== preset) return null;
 		return {
-			kind: "api-key",
-			apiKey: await this.cipher.decrypt(legacy, userSettingsAad(userId)),
+			kind: "api-key" as const,
+			apiKey: yield* storeEffect(() => cipher.decrypt(legacy, userSettingsAad(userId))),
 		};
-	}
+	});
+}
 
-	private async encryptCredential(userId: string, credential: LlmCredential): Promise<StoredCredentialRecord> {
-		const hint = credentialKindHint(credential);
-		return {
-			kind: credential.kind,
-			secret: await this.cipher.encrypt(JSON.stringify(credential), userSettingsAad(userId)),
-			hint,
-			expiresAt: credential.kind === "oauth" ? credential.expiresAt : null,
-			accountId: credential.kind === "oauth" ? credential.accountId : null,
-			updatedAt: new Date().toISOString(),
-		};
-	}
+function encryptCredential(
+	cipher: SecretCipher,
+	userId: string,
+	credential: LlmCredential,
+): Effect.Effect<StoredCredentialRecord, StoreError> {
+	const hint = credentialKindHint(credential);
+	return storeEffect(async () => ({
+		kind: credential.kind,
+		secret: await cipher.encrypt(JSON.stringify(credential), userSettingsAad(userId)),
+		hint,
+		expiresAt: credential.kind === "oauth" ? credential.expiresAt : null,
+		accountId: credential.kind === "oauth" ? credential.accountId : null,
+		updatedAt: new Date().toISOString(),
+	}));
+}
 
-	private async decryptCredential(userId: string, record: StoredCredentialRecord): Promise<LlmCredential> {
-		const raw = await this.cipher.decrypt(record.secret, userSettingsAad(userId));
-		return parseCredentialPayload(raw, record.kind);
-	}
+function decryptCredential(
+	cipher: SecretCipher,
+	userId: string,
+	record: StoredCredentialRecord,
+): Effect.Effect<LlmCredential, StoreError> {
+	return storeEffect(async () =>
+		parseCredentialPayload(await cipher.decrypt(record.secret, userSettingsAad(userId)), record.kind),
+	);
+}
 
-	private async writeCredentials(
-		userId: string,
-		credentials: Record<string, StoredCredentialRecord>,
-		row: Record<string, unknown> | undefined,
-	): Promise<void> {
-		const current = parseSettingsRow(row);
-		await this.client.execute({
-			sql: `INSERT INTO user_settings (user_id, llm_preset, llm_credentials, updated_at)
-				VALUES (?, ?, ?, ?)
-				ON CONFLICT(user_id) DO UPDATE SET
-					llm_credentials = excluded.llm_credentials,
-					updated_at = excluded.updated_at`,
-			args: [
-				userId,
-				current.preset,
-				Object.keys(credentials).length > 0 ? JSON.stringify(credentials) : null,
-				new Date().toISOString(),
-			],
-		});
-	}
-
-	private async readRow(userId: string): Promise<Record<string, unknown> | undefined> {
-		const result = (await this.client.execute({
-			sql: `SELECT llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
-					llm_model, llm_context_tokens, llm_key_preset, llm_credentials
-				FROM user_settings WHERE user_id = ?`,
-			args: [userId],
-		})) as unknown as { rows: Record<string, unknown>[] };
-		return result.rows[0];
-	}
-
-	private async initialize(): Promise<void> {
-		for (const sql of SCHEMA.split(";")
-			.map((part) => part.trim())
-			.filter(Boolean)) {
-			await this.client.execute(sql);
-		}
-		await this.ensureColumns();
-	}
-
-	/** Adds columns introduced after the table was first created. */
-	private async ensureColumns(): Promise<void> {
-		let existing = new Set<string>();
-		try {
-			const info = (await this.client.execute("PRAGMA table_info(user_settings)")) as unknown as {
-				rows: Record<string, unknown>[];
-			};
-			existing = new Set(info.rows.map((row) => String(row["name"])));
-		} catch {
-			// Driver-specific PRAGMA support: fall through to ALTER, which
-			// reports a duplicate-column error when the column is already there.
-		}
-		for (const [name, type] of ADDED_COLUMNS) {
-			if (existing.has(name)) continue;
-			try {
-				await this.client.execute(`ALTER TABLE user_settings ADD COLUMN ${name} ${type}`);
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				if (!/duplicate column/i.test(message)) throw error;
-			}
-		}
-	}
+/** Rewrites the encrypted credential map, leaving the selection columns alone. */
+function writeCredentials(
+	sql: DatabaseClient,
+	userId: string,
+	credentials: Record<string, StoredCredentialRecord>,
+	row: SettingsRow | undefined,
+): Effect.Effect<void, SqlError> {
+	const current = parseSettingsRow(row);
+	return sql`INSERT INTO user_settings (user_id, llm_preset, llm_credentials, updated_at)
+		VALUES (
+			${userId}, ${current.preset},
+			${Object.keys(credentials).length > 0 ? JSON.stringify(credentials) : null},
+			${new Date().toISOString()}
+		)
+		ON CONFLICT(user_id) DO UPDATE SET
+			llm_credentials = excluded.llm_credentials,
+			updated_at = excluded.updated_at`.pipe(Effect.asVoid);
 }
 
 function asString(value: unknown): string | null {

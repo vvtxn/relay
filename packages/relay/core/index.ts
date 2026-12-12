@@ -55,8 +55,8 @@ export type {
 	WorkspaceSummary,
 } from "./sessions/index.ts";
 
-export { createDatabaseClient } from "./database.ts";
-export type { DatabaseClient, DatabaseCredentials } from "./database.ts";
+export { databaseLayer } from "./database.ts";
+export type { DatabaseClient } from "./database.ts";
 
 export { DatabaseUserStore } from "./auth/db.ts";
 export {

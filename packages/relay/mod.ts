@@ -137,8 +137,8 @@ export type {
 export type { AuthenticatedUser, AuthIdentity, UserDirectory, UserStore } from "./core/index.ts";
 
 // Database (embedded SQLite)
-export { createDatabaseClient } from "./core/database.ts";
-export type { DatabaseClient, DatabaseCredentials } from "./core/database.ts";
+export { databaseLayer } from "./core/database.ts";
+export type { DatabaseClient } from "./core/database.ts";
 
 // Paths
 export { homeDir, relayDir } from "./core/paths.ts";

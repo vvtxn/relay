@@ -21,7 +21,7 @@ core/
 ├── effect.ts             # Shared Effect helpers: attempt, causeMessage, StoreError, storeEffect
 ├── env.ts                # scrubbedAgentEnv(): credential-free environment for tool subprocesses
 ├── env-file.ts           # RELAY_ENV profile + `.env.<env>` / shared `.env` loading (dev vs prod)
-├── database.ts           # Shared libSQL client factory (embedded SQLite file) used by every store
+├── database.ts           # Shared node:sqlite client layer + schema migrations used by every store
 ├── auth/                 # Local identity + settings
 │   ├── types.ts          # AuthIdentity, AuthenticatedUser, UserStore, UserDirectory
 │   ├── db.ts             # DatabaseUserStore: seeds/resolves the single local user
@@ -227,7 +227,8 @@ Skills are reusable Markdown instruction bundles, advertised to the model as a c
 `sessions/` provides Effect-native storage contracts and adapters:
 
 - `DatabaseSessionStore` stores shared sessions and ordered messages in the database; `SessionHandle` operations
-  (`append`, `flush`) are Effects that fail with `StoreError`, while synchronous in-memory reads stay synchronous.
+  (`append`, `flush`) are Effects that fail with `StoreError` and run one at a time through a per-session semaphore, while
+  synchronous in-memory reads stay synchronous. The schema comes from `database.ts`, not from the store.
   Each owner/workspace is capped at `maxSessionsPerWorkspace` (`0` = unlimited; local default). With a finite limit,
   persisting a user message atomically deletes older sessions and their entries, and `pruneAll()` trims pre-existing
   overflow at startup.
@@ -241,8 +242,8 @@ Skills are reusable Markdown instruction bundles, advertised to the model as a c
 - `UserSettingsStore` (auth/settings*.ts) owns the default selection plus **per-preset credentials**: API keys or
   OAuth tokens, encrypted at rest (AES-256-GCM under a master key, owner-bound AAD), local files by default, database
   optional. `getCredential(userId, preset)` is the plaintext path; status reads expose only masked hints/expiry.
-  Writes go through a per-user serializer (`createKeyedSerializer`), because both backends rewrite the whole selection
-  and credential map on every save (concurrent token refreshes must not lose each other).
+  Writes rewrite the whole selection and credential map, so the database backend serializes them through one `Semaphore`
+  and the file backend uses `createKeyedSerializer` per user (concurrent token refreshes must not lose each other).
 
 ### Workspace Helpers (`workspace.ts`)
 
@@ -264,7 +265,7 @@ These remain promise-based IO helpers (wrapped with `attempt` at Effect call sit
 ## Dependencies
 
 - `effect` (v4) — the agent runtime (streams, retries, tool execution, store contracts)
-- `@libsql/client` — the libSQL driver against one embedded SQLite file
+- `@effect/sql-sqlite-node` — Effect SQL over Node's built-in `node:sqlite` (one embedded SQLite file)
 
 ## Task Completion Checklist
 
