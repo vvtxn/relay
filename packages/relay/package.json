@@ -10,8 +10,8 @@
 		"./*": "./*"
 	},
 	"dependencies": {
-		"@libsql/client": "^0.18.0",
-		"effect": "^4.0.4"
+		"@effect/sql-sqlite-node": "^4.2.1",
+		"effect": "^4.2.1"
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.5"
