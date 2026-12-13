@@ -20,7 +20,7 @@ import {
 } from "#/api/mutations.ts";
 import { readStoredSessionId } from "#/api/storage.ts";
 import { queryKeys } from "#/api/query-client.ts";
-import { formatExactTime, formatRelativeTime } from "#/state/format.ts";
+import { formatExactTime, formatRelativeTime, formatTokens } from "#/state/format.ts";
 import { VERSION } from "#/version.ts";
 
 type ProviderDraft = "openai" | "anthropic";
@@ -668,13 +668,6 @@ interface UsageChartPoint {
 	total: number;
 }
 
-/** Compact token count: `1.2M`, `345k`, `980`. */
-function formatTokens(count: number): string {
-	if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1)}M`;
-	if (count >= 1_000) return `${(count / 1_000).toFixed(count >= 100_000 ? 0 : 1)}k`;
-	return String(count);
-}
-
 function usageDayLabel(day: string): string {
 	const [year, month, date] = day.split("-").map(Number);
 	if (!year || !month || !date) return day;
@@ -1225,7 +1218,7 @@ export function SettingsPanel(props: { onBack: () => void; initialSection?: Sett
 	const onNavKeyDown = (event: KeyboardEvent) => {
 		if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 		event.preventDefault();
-		const items: SettingsSectionId[] = ["connections", "model", "usage"];
+		const items = navItems.map((item) => item.id);
 		const index = items.indexOf(section());
 		const delta = event.key === "ArrowDown" ? 1 : -1;
 		const next = items[(index + delta + items.length) % items.length] ?? items[0];
@@ -1285,14 +1278,10 @@ export function SettingsPanel(props: { onBack: () => void; initialSection?: Sett
 						aria-label={section()}
 					>
 						<Show when={section() === "connections"}>
-							<div class="settings-stack">
-								<ConnectionsSection />
-							</div>
+							<ConnectionsSection />
 						</Show>
 						<Show when={section() === "model"}>
-							<div class="settings-stack">
-								<ModelSection />
-							</div>
+							<ModelSection />
 						</Show>
 						<Show when={section() === "usage"}>
 							<Suspense fallback={<SectionLoading />}>

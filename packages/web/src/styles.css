@@ -1898,14 +1898,6 @@ body {
 	padding: 2rem 2rem 4rem;
 }
 
-/* One section per pane; sections stack vertically. */
-.settings-stack {
-	display: flex;
-	flex-direction: column;
-	gap: 2rem;
-	min-width: 0;
-}
-
 .settings-wide {
 	width: 100%;
 }

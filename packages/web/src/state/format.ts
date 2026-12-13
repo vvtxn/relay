@@ -26,6 +26,13 @@ export function formatRelativeTime(timestamp: number | string, now = Date.now())
 	return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** Compact token count: `1.2M`, `345k`, `980`. */
+export function formatTokens(count: number): string {
+	if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1)}M`;
+	if (count >= 1_000) return `${(count / 1_000).toFixed(count >= 100_000 ? 0 : 1)}k`;
+	return String(count);
+}
+
 /** Full timestamp for `title` tooltips beside a relative label. */
 export function formatExactTime(timestamp: number | string): string {
 	const date = toDate(timestamp);

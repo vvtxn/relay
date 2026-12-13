@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js";
 import { Link, useNavigate } from "@tanstack/solid-router";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
 import type { WorkspaceSummary } from "@vvtxn/relay/core/sessions/index.ts";
@@ -16,13 +16,31 @@ import { unregisterWorkspace } from "#/api/mutations.ts";
 import { startChat } from "#/api/open-chat.ts";
 import { addWorkspace } from "#/api/workspaces.ts";
 import { queryKeys } from "#/api/query-client.ts";
-import { formatExactTime, formatRelativeTime, threadPreview } from "#/state/format.ts";
+import { formatExactTime, formatRelativeTime, formatTokens, threadPreview } from "#/state/format.ts";
 import { setTheme, theme } from "#/state/theme.ts";
 import { VERSION } from "#/version.ts";
 import { displayPath, lastWorkspace, resolveWorkspaceInput, workspaceName } from "#/state/workspace.ts";
 
 /** Latest threads shown per workspace in the sidebar tree; the pane lists them all. */
 const SIDEBAR_THREAD_LIMIT = 3;
+
+/** Stroke icon shared by the footer rows (same drawing style as the settings icons). */
+function FooterIcon(props: { children: JSX.Element }) {
+	return (
+		<svg
+			class="sidebar-footer-icon"
+			viewBox="0 0 16 16"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.3"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			aria-hidden="true"
+		>
+			{props.children}
+		</svg>
+	);
+}
 
 export function Sidebar(props: {
 	activeSessionId: string | null;
@@ -48,13 +66,10 @@ export function Sidebar(props: {
 
 	/** Footer status: how many subscriptions are connected, and recorded tokens. */
 	const connectedCount = () => settings.data?.connections.length ?? 0;
-	const totalTokens = () => {
-		const models = usageFooter.data?.models ?? [];
-		const total = models.reduce((sum, model) => sum + model.inputTokens + model.outputTokens, 0);
-		if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(total >= 10_000_000 ? 0 : 1)}M`;
-		if (total >= 1_000) return `${(total / 1_000).toFixed(total >= 100_000 ? 0 : 1)}k`;
-		return String(total);
-	};
+	const totalTokens = () =>
+		formatTokens(
+			(usageFooter.data?.models ?? []).reduce((sum, model) => sum + model.inputTokens + model.outputTokens, 0),
+		);
 	const [expanded, setExpanded] = createSignal<Set<string>>(
 		new Set(props.activeWorkspace ? [props.activeWorkspace] : []),
 	);
@@ -375,21 +390,12 @@ export function Sidebar(props: {
 					onFocus={prefetchUsage}
 					onClick={() => props.onOpenSettings("usage")}
 				>
-					<svg
-						class="sidebar-footer-icon"
-						viewBox="0 0 16 16"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.3"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
+					<FooterIcon>
 						<path d="M2.5 13.5h11" />
 						<path d="M4 13.5V9" />
 						<path d="M8 13.5V4.5" />
 						<path d="M12 13.5V7" />
-					</svg>
+					</FooterIcon>
 					<span class="sidebar-footer-label">Usage</span>
 					<span class="sidebar-footer-meta">{totalTokens()} tokens</span>
 				</button>
@@ -402,19 +408,10 @@ export function Sidebar(props: {
 						onFocus={prefetchSettings}
 						onClick={() => props.onOpenSettings()}
 					>
-						<svg
-							class="sidebar-footer-icon"
-							viewBox="0 0 16 16"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.3"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
+						<FooterIcon>
 							<circle cx="8" cy="8" r="2.2" />
 							<path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4" />
-						</svg>
+						</FooterIcon>
 						<span class="sidebar-footer-label">Settings</span>
 					</button>
 					<button
@@ -427,33 +424,15 @@ export function Sidebar(props: {
 						<Show
 							when={theme() === "dark"}
 							fallback={
-								<svg
-									class="sidebar-footer-icon"
-									viewBox="0 0 16 16"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="1.3"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
+								<FooterIcon>
 									<path d="M13.5 9.5A5.8 5.8 0 0 1 6.5 2.5a5.8 5.8 0 1 0 7 7Z" />
-								</svg>
+								</FooterIcon>
 							}
 						>
-							<svg
-								class="sidebar-footer-icon"
-								viewBox="0 0 16 16"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.3"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
+							<FooterIcon>
 								<circle cx="8" cy="8" r="3" />
 								<path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
-							</svg>
+							</FooterIcon>
 						</Show>
 					</button>
 				</div>
