@@ -34,6 +34,32 @@ export const modelCatalogQuery = queryOptions({
 	staleTime: 10 * 60_000,
 });
 
+/**
+ * Pooled boxes for the session inspector. Only polled while the panel is open:
+ * the sidebar/status bar do not read it, so nothing else pays for the request.
+ */
+export function boxesQuery(enabled: boolean) {
+	return queryOptions({
+		queryKey: queryKeys.boxes,
+		queryFn: () => runApi((api) => Effect.map(api.listBoxes(), (response) => response.boxes)),
+		enabled,
+		staleTime: 2_000,
+		// Lifecycle moves without this client (pool recycling, another tab).
+		refetchInterval: enabled ? 5_000 : false,
+	});
+}
+
+/** Active runs across the caller's threads; the inspector derives run elapsed from it. */
+export function runsQuery(enabled: boolean) {
+	return queryOptions({
+		queryKey: queryKeys.runs,
+		queryFn: () => runApi((api) => Effect.map(api.listRuns(), (response) => response.runs)),
+		enabled,
+		staleTime: 2_000,
+		refetchInterval: enabled ? 3_000 : false,
+	});
+}
+
 /** Recorded token usage per model. Invalidated when a run finishes. */
 export const usageQuery = queryOptions({
 	queryKey: queryKeys.usage,

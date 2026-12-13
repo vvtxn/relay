@@ -21,6 +21,8 @@ import type {
 	OAuthStartResponse,
 	OpenSessionResponse,
 	RegisterWorkspaceResponse,
+	BoxListResponse,
+	RunListResponse,
 	SendMessageRequest,
 	SendMessageResponse,
 	ServerEvent,
@@ -81,6 +83,9 @@ export interface ApiShape {
 	createSession(cwd: string, options?: { forceNew?: boolean }): Effect.Effect<CreateSessionResponse, RelayError>;
 	openSession(id: string): Effect.Effect<OpenSessionResponse, RelayError>;
 	listFiles(sessionId: string): Effect.Effect<FileListResponse, RelayError>;
+	listBoxes(): Effect.Effect<BoxListResponse, RelayError>;
+	/** Active runs across the caller's threads. */
+	listRuns(): Effect.Effect<RunListResponse, RelayError>;
 	sendMessage(
 		sessionId: string,
 		content: string,
@@ -123,6 +128,8 @@ export const ApiLive = (client: RelayClient): Layer.Layer<Api> =>
 		createSession: (cwd, options) => tryRelay(() => client.createSession(cwd, options)),
 		openSession: (id) => tryRelay(() => client.openSession(id)),
 		listFiles: (sessionId) => tryRelay(() => client.listFiles(sessionId)),
+		listBoxes: () => tryRelay(() => client.listBoxes()),
+		listRuns: () => tryRelay(() => client.listRuns()),
 		sendMessage: (sessionId, content, model, attachments) =>
 			tryRelay(() => client.sendMessage(sessionId, content, model, attachments)),
 		uploadAttachment: (sessionId, input) => tryRelay(() => client.uploadAttachment(sessionId, input)),

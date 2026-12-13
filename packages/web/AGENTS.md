@@ -32,6 +32,8 @@ web/
     │   ├── session.ts     # Live stream store (survives navigation) + reconnect fiber + query invalidation
     │   ├── workspace.ts   # Workspace path helpers + last-visited memory (route-derived active workspace)
     │   ├── diff-preview.ts # Diff open in the review modal (module-level; survives chat re-renders)
+    │   ├── inspector.ts   # Stats panel open/closed preference (persisted)
+    │   ├── stats.ts       # Inspector derivations: changed files, durations, compact counts
     │   ├── format.ts      # Relative/exact timestamps, thread previews, run-phase labels
     │   └── theme.ts       # Palette preference (persisted; dark default)
     ├── pages/
@@ -52,7 +54,8 @@ web/
         ├── DiffModal.tsx       # Review modal (native dialog, showModal) for one edit/write diff, scrollable
         ├── Composer.tsx        # Textarea + @-mention picker + model selector + send/stop
         ├── ModelSelector.tsx   # Thread model popover grouped by connected subscription
-        ├── StatusBar.tsx       # Branch, box, cost
+        ├── StatusBar.tsx       # Branch, cost glance + the stats-panel toggle
+        ├── SessionInspector.tsx # Right-side stats panel: run/box state, tokens, cost, changed files
         ├── RelayAnimation.tsx  # Decorative canvas signal orb (theme-aware, reduced-motion aware)
         └── BootScreen.tsx      # Loading / error screens
 ```
@@ -211,6 +214,27 @@ scrollable body; Escape, the Close button, or a backdrop click dismisses it. Its
 
 Media produced by a run (screenshots, recordings) is hoisted to the bundle itself and stays visible whether or not the
 bundle is expanded — it is proof of work, not a detail. The gallery dedupes artifacts by id across the run's calls.
+
+### Session stats panel
+
+`SessionInspector.tsx` is the collapsible right-hand panel on a thread (`stats` in the status bar, or its own `×`).
+It answers "what is this session costing me right now": run state and phase, elapsed run and session time, tokens and
+cost, branch and per-file change churn, and the leased box's lifecycle plus the pool's `used / max` cpu, memory and
+slots. Clicking a changed file opens the same `DiffModal` the transcript uses.
+
+Data sources matter here:
+
+- Everything about the run, tokens, cost and changed files comes from the **stream store** (`state/session.ts`), so the
+  panel reads the identical folded state the transcript renders and cannot drift from it. `state/stats.ts` derives
+  changed files from the `diff` on tool calls (draft calls included), reusing `diffStats` from `@vvtxn/relay`.
+- The box pool and the run list are the exceptions: `boxesQuery`/`runsQuery` are **enabled only while the panel is
+  mounted**, poll at 5s/3s, and the component never reads `.data` while `isPending` — reading it would suspend the
+  session route and flash `BootScreen` (see the Suspense rule above). The run list supplies the exact `startedAt`; the
+  box is resolved from `streamState().boxId` first, then the run's `boxId`, and finally the most recently used box, so an
+  idle thread still shows where it last ran.
+- Open/closed is a persisted preference (`state/inspector.ts`, localStorage `relay.inspector`), module-level so it
+  survives navigation between threads. The panel is closed by default; under 900px it overlays instead of shrinking the
+  conversation.
 
 ### File mentions
 

@@ -8,7 +8,9 @@ import { ChatView } from "#/components/ChatView.tsx";
 import { Composer } from "#/components/Composer.tsx";
 import { DiffModal } from "#/components/DiffModal.tsx";
 import { StatusBar } from "#/components/StatusBar.tsx";
+import { SessionInspector } from "#/components/SessionInspector.tsx";
 import { ensureSession, startStream, stopStream } from "#/state/session.ts";
+import { inspectorOpen } from "#/state/inspector.ts";
 import { rememberWorkspace, setHomeDir } from "#/state/workspace.ts";
 import { VERSION } from "#/version.ts";
 
@@ -78,9 +80,20 @@ export function SessionPage() {
 						onOpenSettings={goToSettings}
 					>
 						<StatusBar branch={session.data!.branch} box={session.data!.box} />
-						<ChatView sessionId={sessionId()} model={config.data!.model} version={VERSION} />
-						<Composer sessionId={sessionId()} defaultModel={config.data!.model} />
-						<DiffModal />
+						<div class="session-stage">
+							<div class="session-pane">
+								<ChatView sessionId={sessionId()} model={config.data!.model} version={VERSION} />
+								<Composer sessionId={sessionId()} defaultModel={config.data!.model} />
+							</div>
+							<Show when={inspectorOpen()}>
+								<SessionInspector
+									sessionId={sessionId()}
+									sessionStartedAt={session.data!.header.timestamp}
+									branch={session.data!.branch}
+								/>
+							</Show>
+							<DiffModal />
+						</div>
 					</AppShell>
 				</Show>
 			</Show>

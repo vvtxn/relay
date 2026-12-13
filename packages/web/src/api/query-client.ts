@@ -29,4 +29,6 @@ export const queryKeys = {
 	session: (id: string) => ["session", id] as const,
 	files: (sessionId: string) => ["files", sessionId] as const,
 	usage: ["usage"] as const,
+	boxes: ["boxes"] as const,
+	runs: ["runs"] as const,
 };

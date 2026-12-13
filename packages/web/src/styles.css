@@ -3884,3 +3884,286 @@ body {
 	color: var(--relay-text-faint, #606060);
 	font-size: 0.75rem;
 }
+
+/* ------------------------------------------------------------------ */
+/* Inspector (right-side session stats panel)                          */
+/* ------------------------------------------------------------------ */
+
+.inspector {
+	width: 300px;
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--relay-surface, #101010);
+	border-left: 1px solid var(--relay-border, #303030);
+}
+
+.inspector-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	padding: 0.6rem 0.85rem;
+	border-bottom: 1px solid var(--relay-border, #303030);
+}
+
+.inspector-title {
+	color: var(--relay-text-faint, #606060);
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	font-size: 0.72rem;
+}
+
+.inspector-close {
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	color: var(--relay-text-faint, #606060);
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 1rem;
+	line-height: 1;
+	padding: 0.1rem 0.35rem;
+}
+
+.inspector-close:hover {
+	background: var(--relay-surface-elevated, #181818);
+	border-color: var(--relay-border, #303030);
+	color: var(--relay-text, #f2f2f2);
+}
+
+.inspector-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	scrollbar-gutter: stable;
+	display: flex;
+	flex-direction: column;
+	gap: 1.1rem;
+	padding: 0.85rem;
+}
+
+.inspector-section {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	min-width: 0;
+}
+
+.inspector-section-title {
+	margin: 0;
+	color: var(--relay-text-faint, #606060);
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	font-size: 0.68rem;
+	font-weight: 600;
+}
+
+.inspector-subhead {
+	margin-top: 0.35rem;
+	color: var(--relay-text-faint, #606060);
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	font-size: 0.64rem;
+}
+
+.inspector-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.75rem;
+	min-width: 0;
+	font-size: 0.82rem;
+	line-height: 1.5;
+}
+
+.inspector-row-key {
+	color: var(--relay-text-faint, #606060);
+	flex-shrink: 0;
+}
+
+.inspector-row-value {
+	color: var(--relay-text-muted, #c0c0c0);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.inspector-muted {
+	color: var(--relay-text-faint, #606060);
+}
+
+.inspector-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	color: var(--relay-text-muted, #c0c0c0);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.inspector-dot {
+	width: 6px;
+	height: 6px;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.inspector-state[data-tone="running"] {
+	color: var(--relay-success, #a8b0a8);
+}
+
+.inspector-state[data-tone="responding"] {
+	color: var(--relay-brand, #c0c0c0);
+}
+
+.inspector-state[data-tone="warning"] {
+	color: var(--relay-warning, #b8b0a0);
+}
+
+.inspector-state[data-tone="error"] {
+	color: var(--relay-error, #c08080);
+}
+
+.inspector-state[data-tone="idle"] {
+	color: var(--relay-text-dim, #808080);
+}
+
+.inspector-note {
+	margin: 0;
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.76rem;
+	line-height: 1.5;
+}
+
+.inspector-error {
+	color: var(--relay-error, #c08080);
+}
+
+.inspector-change-stat {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.45rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.inspector-adds {
+	color: var(--relay-diff-add, #a8b8a0);
+	font-variant-numeric: tabular-nums;
+}
+
+.inspector-dels {
+	color: var(--relay-diff-del, #c09090);
+	font-variant-numeric: tabular-nums;
+}
+
+.inspector-files {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+}
+
+.inspector-file {
+	width: 100%;
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.6rem;
+	padding: 0.2rem 0.35rem;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	color: var(--relay-text-dim, #808080);
+	cursor: pointer;
+	font-family: var(--relay-font-mono, monospace);
+	font-size: 0.76rem;
+	text-align: left;
+}
+
+.inspector-file:hover {
+	background: var(--relay-surface-elevated, #181818);
+	border-color: var(--relay-border, #303030);
+	color: var(--relay-text, #f2f2f2);
+}
+
+.inspector-file-path {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	/* Clip the parent directories, not the file name, when a path is long. */
+	direction: rtl;
+	text-align: left;
+}
+
+.inspector-file-stat {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.35rem;
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The stats toggle lives in the status bar (always visible, unlike the panel). */
+.status-inspector-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	padding: 0.1rem 0.45rem;
+	background: transparent;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 4px;
+	color: var(--relay-text-dim, #808080);
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 0.76rem;
+	line-height: 1.4;
+}
+
+.status-inspector-toggle:hover {
+	border-color: var(--relay-border-label, #808080);
+	color: var(--relay-text, #f2f2f2);
+}
+
+.status-inspector-toggle[data-open] {
+	color: var(--relay-text, #f2f2f2);
+	border-color: var(--relay-border-label, #808080);
+}
+
+@media (max-width: 900px) {
+	.inspector {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		width: min(320px, 86vw);
+		z-index: 5;
+		box-shadow: var(--relay-shadow-float, 0 6px 18px rgba(0, 0, 0, 0.4));
+	}
+}
+
+/* The session's main pane: the conversation column with the stats panel beside it. */
+.session-stage {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+}
+
+.session-pane {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}

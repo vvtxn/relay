@@ -1,35 +1,35 @@
-import { Show } from "solid-js";
 import type { BoxSummary } from "@vvtxn/client/protocol.ts";
 import { streamState } from "#/state/session.ts";
+import { formatCost } from "#/state/stats.ts";
+import { inspectorOpen, toggleInspector } from "#/state/inspector.ts";
 
-function boxLabel(box: BoxSummary): string {
-	return `${box.image.replace(/^localhost\//, "")} · ${box.state}`;
-}
-
+/**
+ * The session's top bar: branch on the left, and on the right a compact cost
+ * readout plus the toggle for the stats panel. Box state and the finer numbers
+ * live in the panel itself — this bar stays a glance, not a dashboard.
+ */
 export function StatusBar(props: { branch: string | null; box?: BoxSummary | undefined }) {
 	return (
 		<header class="status-bar">
 			<div class="status-left">
-				<Show when={props.branch}>
-					<span class="status-meta">on {props.branch}</span>
-				</Show>
+				<span class="status-meta">{props.branch ? `on ${props.branch}` : ""}</span>
 			</div>
 			<div class="status-right">
-				<Show when={props.box}>
-					{(box) => (
-						<>
-							<div class="status-stat" title={`${box().image} (${box().state})`}>
-								<span class="status-stat-key">box</span>
-								<span class="status-stat-value">{boxLabel(box())}</span>
-							</div>
-							<span class="status-sep" />
-						</>
-					)}
-				</Show>
 				<div class="status-stat">
 					<span class="status-stat-key">cost</span>
-					<span class="status-stat-value">${streamState().cost.toFixed(2)}</span>
+					<span class="status-stat-value">{formatCost(streamState().cost)}</span>
 				</div>
+				<span class="status-sep" />
+				<button
+					type="button"
+					class="status-inspector-toggle"
+					aria-expanded={inspectorOpen()}
+					aria-controls="session-inspector"
+					title={inspectorOpen() ? "Hide session stats" : "Show session stats"}
+					onClick={toggleInspector}
+				>
+					stats
+				</button>
 			</div>
 		</header>
 	);

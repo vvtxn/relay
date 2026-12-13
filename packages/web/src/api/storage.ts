@@ -4,6 +4,7 @@ const SERVER_URL_KEY = "relay.serverUrl";
 const CWD_KEY = "relay.cwd";
 const THEME_KEY = "relay.theme";
 const SESSION_ID_KEY = "relay.sessionId";
+const INSPECTOR_KEY = "relay.inspector";
 
 /** The two palettes the web client offers; dark is the default. */
 export type ThemePreference = "dark" | "light";
@@ -64,4 +65,13 @@ export function readStoredTheme(): ThemePreference {
 
 export function writeStoredTheme(mode: ThemePreference): void {
 	write(THEME_KEY, mode);
+}
+
+/** Whether the session inspector panel starts open; closed unless opted in. */
+export function readStoredInspectorOpen(): boolean {
+	return read(INSPECTOR_KEY) === "open";
+}
+
+export function writeStoredInspectorOpen(open: boolean): void {
+	write(INSPECTOR_KEY, open ? "open" : "closed");
 }
