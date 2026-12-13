@@ -100,7 +100,7 @@ export function WorkspacePage() {
 				<AppShell
 					activeSessionId={null}
 					activeWorkspace={cwd()}
-					onOpenSettings={() => void navigate({ to: "/settings" })}
+					onOpenSettings={(section) => void navigate({ to: "/settings", search: section ? { section } : {} })}
 				>
 					<div class="pane">
 						<header class="pane-head">

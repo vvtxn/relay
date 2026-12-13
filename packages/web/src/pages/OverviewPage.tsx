@@ -103,7 +103,7 @@ function OverviewContent(props: { boot: ReadyBoot }) {
 		<AppShell
 			activeSessionId={null}
 			activeWorkspace={null}
-			onOpenSettings={() => void navigate({ to: "/settings" })}
+			onOpenSettings={(section) => void navigate({ to: "/settings", search: section ? { section } : {} })}
 		>
 			<div class="overview">
 				<div class="overview-inner">

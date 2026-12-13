@@ -589,16 +589,19 @@ body {
 
 .sidebar-footer {
 	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
 	color: var(--relay-text-faint, #606060);
 	font-size: 0.8rem;
+	border-top: 1px solid var(--relay-border, #303030);
+	padding-top: 0.4rem;
 }
 
-.sidebar-user {
+.sidebar-footer-row {
 	width: 100%;
 	min-width: 0;
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: 0.5rem;
 	text-align: left;
 	background: transparent;
@@ -608,20 +611,82 @@ body {
 	cursor: pointer;
 	font-family: inherit;
 	font-size: 0.8rem;
-	padding: 0.4rem 0.5rem;
+	padding: 0.35rem 0.5rem;
 }
 
-.sidebar-user:hover {
+.sidebar-footer-row:hover {
 	background: var(--relay-surface-elevated, #181818);
 	border-color: var(--relay-border, #303030);
 	color: var(--relay-text, #f2f2f2);
 }
 
-.sidebar-user-action {
+.sidebar-footer-row.grow {
+	flex: 1;
+}
+
+.sidebar-footer-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sidebar-footer-meta {
 	color: var(--relay-text-faint, #606060);
-	text-transform: uppercase;
-	letter-spacing: 0.1em;
 	font-size: 0.72rem;
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+}
+
+.sidebar-footer-icon {
+	width: 14px;
+	height: 14px;
+	flex-shrink: 0;
+	color: var(--relay-text-faint, #606060);
+}
+
+.sidebar-footer-row:hover .sidebar-footer-icon,
+.sidebar-footer-theme:hover .sidebar-footer-icon {
+	color: var(--relay-text-muted, #c0c0c0);
+}
+
+.sidebar-footer-dot {
+	width: 6px;
+	height: 6px;
+	margin: 0 4px;
+	border-radius: 50%;
+	background: var(--relay-text-faint, #606060);
+	flex-shrink: 0;
+}
+
+.sidebar-footer-dot.on {
+	background: var(--relay-success, #a8b0a8);
+}
+
+.sidebar-footer-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.1rem;
+}
+
+.sidebar-footer-theme {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	color: var(--relay-text-dim, #808080);
+	cursor: pointer;
+	padding: 0.35rem 0.45rem;
+	flex-shrink: 0;
+}
+
+.sidebar-footer-theme:hover {
+	background: var(--relay-surface-elevated, #181818);
+	border-color: var(--relay-border, #303030);
+	color: var(--relay-text, #f2f2f2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1933,104 +1998,24 @@ body {
 	border-radius: 10px;
 }
 
-/* Appearance */
+/* Sub-card heading (custom endpoint inside the Model section) */
 
-.theme-cards {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 0.9rem;
-}
-
-.theme-card {
+.settings-subhead {
 	display: flex;
 	flex-direction: column;
-	gap: 0.7rem;
-	text-align: left;
-	background: var(--relay-surface, #101010);
-	border: 1px solid var(--relay-border, #303030);
-	border-radius: 10px;
-	color: var(--relay-text-muted, #c0c0c0);
-	cursor: pointer;
-	font-family: inherit;
-	padding: 0.85rem;
+	gap: 0.25rem;
 }
 
-.theme-card:hover {
-	border-color: var(--relay-border-label, #808080);
-}
-
-.theme-card.active {
-	border-color: var(--relay-brand, #c0c0c0);
-	box-shadow: inset 0 0 0 1px var(--relay-brand, #c0c0c0);
-}
-
-.theme-preview {
-	display: flex;
-	width: 100%;
-	height: 92px;
-	border: 1px solid;
-	border-radius: 6px;
-	overflow: hidden;
-}
-
-.theme-preview-rail {
-	width: 27%;
-	border-right: 1px solid;
-}
-
-.theme-preview-main {
-	flex: 1;
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding: 14px 12px;
-}
-
-.theme-preview-line {
-	width: 82%;
-	height: 6px;
-	border-radius: 3px;
-}
-
-.theme-preview-line.short {
-	width: 58%;
-	opacity: 0.7;
-}
-
-.theme-preview-line.accent {
-	width: 36%;
-	margin-top: auto;
-}
-
-.theme-card-copy {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 0.5rem;
-}
-
-.theme-card-label {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.35rem;
+.settings-subhead-title {
 	color: var(--relay-text, #f2f2f2);
 	font-size: 0.88rem;
 	font-weight: 700;
 }
 
-.theme-card-desc {
-	color: var(--relay-text-faint, #606060);
-	font-size: 0.74rem;
-}
-
-.theme-card-check {
-	display: inline-flex;
-	color: var(--relay-brand, #c0c0c0);
-}
-
-.theme-card-check .settings-icon {
-	width: 13px;
-	height: 13px;
+.settings-subhead-desc {
+	color: var(--relay-text-dim, #808080);
+	font-size: 0.78rem;
+	max-width: 62ch;
 }
 
 /* Connections */
@@ -2730,7 +2715,6 @@ body {
 		padding: 1.25rem 0.9rem 2.5rem;
 	}
 
-	.theme-cards,
 	.settings-form-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}

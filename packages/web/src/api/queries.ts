@@ -41,6 +41,19 @@ export const usageQuery = queryOptions({
 	staleTime: 60_000,
 });
 
+/**
+ * Sidebar-footer copy of the usage query. `deferStream` keeps the underlying
+ * Solid resource from suspending the shell on a cold first read (the footer
+ * shows its placeholder until the next render); mutations invalidate the
+ * shared key, so the cached data stays fresh.
+ */
+export const usageFooterQuery = queryOptions({
+	queryKey: queryKeys.usage,
+	queryFn: () => runApi((api) => api.getUsage()),
+	staleTime: 60_000,
+	deferStream: true,
+});
+
 export const workspaceQuery = queryOptions({
 	queryKey: queryKeys.workspace,
 	queryFn: () => runApi((api) => api.workspace()),

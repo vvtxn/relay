@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, onCleanup, Show, Suspense, type Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { useNavigate, useParams, useRouter } from "@tanstack/solid-router";
+import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/solid-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query";
 import type {
 	ConnectionStatus,
@@ -9,7 +9,6 @@ import type {
 	UpdateSettingsRequest,
 	UsageDay,
 } from "@vvtxn/client/protocol.ts";
-import { themes, type ThemeName } from "@vvtxn/relay/core/theme.ts";
 import { modelCatalogQuery, settingsQuery, usageQuery } from "#/api/queries.ts";
 import {
 	cancelOAuth,
@@ -21,12 +20,11 @@ import {
 } from "#/api/mutations.ts";
 import { readStoredSessionId } from "#/api/storage.ts";
 import { queryKeys } from "#/api/query-client.ts";
-import { setTheme, theme } from "#/state/theme.ts";
 import { formatExactTime, formatRelativeTime } from "#/state/format.ts";
 import { VERSION } from "#/version.ts";
 
 type ProviderDraft = "openai" | "anthropic";
-type SettingsSectionId = "appearance" | "connections" | "model" | "usage" | "advanced";
+export type SettingsSectionId = "connections" | "model" | "usage";
 
 const CUSTOM_PRESET = "custom";
 const DEFAULT_PRESET = "default";
@@ -83,13 +81,6 @@ const BackIcon: Component = () => (
 	</svg>
 );
 
-const AppearanceIcon: Component = () => (
-	<svg {...iconProps} class="settings-icon">
-		<circle cx="8" cy="8" r="5.4" />
-		<path d="M8 2.6a5.4 5.4 0 0 1 0 10.8Z" fill="currentColor" stroke="none" />
-	</svg>
-);
-
 const ConnectionsIcon: Component = () => (
 	<svg {...iconProps} class="settings-icon">
 		<path d="M6.5 9.5 9.5 6.5" />
@@ -105,25 +96,12 @@ const ModelIcon: Component = () => (
 	</svg>
 );
 
-const AdvancedIcon: Component = () => (
-	<svg {...iconProps} class="settings-icon">
-		<path d="M6 4 2.8 8 6 12" />
-		<path d="M10 4l3.2 4-3.2 4" />
-	</svg>
-);
-
 const UsageIcon: Component = () => (
 	<svg {...iconProps} class="settings-icon">
 		<path d="M2.5 13.5h11" />
 		<path d="M4 13.5V9" />
 		<path d="M8 13.5V4.5" />
 		<path d="M12 13.5V7" />
-	</svg>
-);
-
-const CheckIcon: Component = () => (
-	<svg {...iconProps} class="settings-icon">
-		<path d="m3.5 8.5 2.8 2.8 6.2-6.6" />
 	</svg>
 );
 
@@ -155,66 +133,6 @@ function SectionHeader(props: {
 				<p class="settings-section-desc">{props.description}</p>
 			</span>
 		</header>
-	);
-}
-
-/* ------------------------------------------------------------------ */
-/* Appearance                                                          */
-/* ------------------------------------------------------------------ */
-
-function ThemeCard(props: { mode: ThemeName; label: string; description: string }) {
-	const palette = () => themes[props.mode];
-	return (
-		<button
-			type="button"
-			class="theme-card"
-			classList={{ active: theme() === props.mode }}
-			aria-pressed={theme() === props.mode}
-			onClick={() => setTheme(props.mode)}
-		>
-			<span
-				class="theme-preview"
-				style={{ "background-color": palette().background, "border-color": palette().border }}
-			>
-				<span
-					class="theme-preview-rail"
-					style={{ "background-color": palette().surface, "border-color": palette().border }}
-				/>
-				<span class="theme-preview-main">
-					<span class="theme-preview-line" style={{ "background-color": palette().textMuted }} />
-					<span class="theme-preview-line short" style={{ "background-color": palette().textDim }} />
-					<span class="theme-preview-line accent" style={{ "background-color": palette().brand }} />
-				</span>
-			</span>
-			<span class="theme-card-copy">
-				<span class="theme-card-label">
-					{props.label}
-					<Show when={theme() === props.mode}>
-						<span class="theme-card-check" aria-hidden="true">
-							<CheckIcon />
-						</span>
-					</Show>
-				</span>
-				<span class="theme-card-desc">{props.description}</span>
-			</span>
-		</button>
-	);
-}
-
-function AppearanceSection() {
-	return (
-		<section class="settings-section">
-			<SectionHeader
-				icon={AppearanceIcon}
-				title="Appearance"
-				description="Pick the palette for this browser. The change applies instantly and is remembered locally."
-				meta={theme() === "dark" ? "Dark" : "Light"}
-			/>
-			<div class="theme-cards">
-				<ThemeCard mode="dark" label="Dark" description="Graphite on near-black" />
-				<ThemeCard mode="light" label="Light" description="Graphite on paper" />
-			</div>
-		</section>
 	);
 }
 
@@ -551,7 +469,7 @@ function ConnectionsSection() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Default model                                                       */
+/* Model · default model + custom endpoint                             */
 /* ------------------------------------------------------------------ */
 
 function ModelSection() {
@@ -642,7 +560,7 @@ function ModelSection() {
 		<section class="settings-section">
 			<SectionHeader
 				icon={ModelIcon}
-				title="Default model"
+				title="Model"
 				description="The model a brand-new thread starts with. Any thread's model can still be switched from the composer."
 				meta={settings.data?.effective.model}
 			/>
@@ -667,8 +585,8 @@ function ModelSection() {
 								}}
 							>
 								<option value={`${DEFAULT_PRESET}::`}>Server default</option>
-								<Show when={data().llm.preset === CUSTOM_PRESET}>
-									<option value={`${CUSTOM_PRESET}::`}>Custom endpoint (advanced)</option>
+								<Show when={data().canCustom || data().llm.preset === CUSTOM_PRESET}>
+									<option value={`${CUSTOM_PRESET}::`}>Custom endpoint</option>
 								</Show>
 								<For each={modelGroups()}>
 									{(group) => (
@@ -707,6 +625,9 @@ function ModelSection() {
 						</Show>
 					</div>
 				)}
+			</Show>
+			<Show when={settings.data?.canCustom}>
+				<CustomEndpointCard />
 			</Show>
 		</section>
 	);
@@ -1129,7 +1050,11 @@ function UsageSection() {
 	);
 }
 
-function AdvancedSection() {
+/* ------------------------------------------------------------------ */
+/* Custom endpoint (part of the Model section)                         */
+/* ------------------------------------------------------------------ */
+
+function CustomEndpointCard() {
 	const settings = useQuery(() => settingsQuery);
 	const invalidate = useInvalidateSettings();
 
@@ -1181,102 +1106,101 @@ function AdvancedSection() {
 	}
 
 	return (
-		<section class="settings-section">
-			<SectionHeader
-				icon={AdvancedIcon}
-				title="Custom endpoint"
-				description="Point Relay at any OpenAI-compatible or Anthropic Messages endpoint. Saving here also makes it the default for new threads."
-				meta="Advanced"
-			/>
-			<div class="settings-card">
-				<div class="settings-form-grid">
-					<div class="settings-field">
-						<label class="settings-field-label" for="relay-provider">
-							API family
-						</label>
-						<select
-							id="relay-provider"
-							class="input settings-select"
-							value={provider()}
-							onChange={(event) => setProvider(event.currentTarget.value as ProviderDraft)}
-						>
-							<option value="openai">OpenAI-compatible</option>
-							<option value="anthropic">Anthropic Messages</option>
-						</select>
-					</div>
-					<div class="settings-field">
-						<label class="settings-field-label" for="relay-model-text">
-							Model id
-						</label>
-						<input
-							id="relay-model-text"
-							class="input"
-							placeholder="model-id"
-							value={model()}
-							onInput={(event) => setModel(event.currentTarget.value)}
-						/>
-					</div>
-					<div class="settings-field wide">
-						<label class="settings-field-label" for="relay-base-url">
-							Base URL
-						</label>
-						<input
-							id="relay-base-url"
-							class="input"
-							type="url"
-							placeholder="https://example.com/v1"
-							value={baseUrl()}
-							onInput={(event) => setBaseUrl(event.currentTarget.value)}
-						/>
-					</div>
-					<div class="settings-field">
-						<label class="settings-field-label" for="relay-context">
-							Context tokens (optional)
-						</label>
-						<input
-							id="relay-context"
-							class="input"
-							type="number"
-							min="4096"
-							step="1024"
-							placeholder="e.g. 128000"
-							value={context()}
-							onInput={(event) => setContext(event.currentTarget.value)}
-						/>
-					</div>
-					<div class="settings-field">
-						<label class="settings-field-label" for="relay-custom-key">
-							API key
-						</label>
-						<input
-							id="relay-custom-key"
-							class="input"
-							type="password"
-							autocomplete="new-password"
-							placeholder="Paste a key to replace the saved one"
-							value={apiKey()}
-							onInput={(event) => setApiKey(event.currentTarget.value)}
-						/>
-					</div>
-				</div>
-				<div class="settings-actions">
-					<button
-						type="button"
-						class="btn primary"
-						disabled={save.isPending || !baseUrl().trim() || !model().trim()}
-						onClick={saveEndpoint}
-					>
-						{save.isPending ? "Saving…" : "Save endpoint"}
-					</button>
-				</div>
-				<Show when={error()}>
-					<p class="settings-error">{error()}</p>
-				</Show>
-				<Show when={!error() && status()}>
-					<p class="settings-ok">{status()}</p>
-				</Show>
+		<div class="settings-card">
+			<div class="settings-subhead">
+				<span class="settings-subhead-title">Custom endpoint</span>
+				<span class="settings-subhead-desc">
+					Point Relay at any OpenAI-compatible or Anthropic Messages endpoint. Saving here also makes it the
+					default for new threads.
+				</span>
 			</div>
-		</section>
+			<div class="settings-form-grid">
+				<div class="settings-field">
+					<label class="settings-field-label" for="relay-provider">
+						API family
+					</label>
+					<select
+						id="relay-provider"
+						class="input settings-select"
+						value={provider()}
+						onChange={(event) => setProvider(event.currentTarget.value as ProviderDraft)}
+					>
+						<option value="openai">OpenAI-compatible</option>
+						<option value="anthropic">Anthropic Messages</option>
+					</select>
+				</div>
+				<div class="settings-field">
+					<label class="settings-field-label" for="relay-model-text">
+						Model id
+					</label>
+					<input
+						id="relay-model-text"
+						class="input"
+						placeholder="model-id"
+						value={model()}
+						onInput={(event) => setModel(event.currentTarget.value)}
+					/>
+				</div>
+				<div class="settings-field wide">
+					<label class="settings-field-label" for="relay-base-url">
+						Base URL
+					</label>
+					<input
+						id="relay-base-url"
+						class="input"
+						type="url"
+						placeholder="https://example.com/v1"
+						value={baseUrl()}
+						onInput={(event) => setBaseUrl(event.currentTarget.value)}
+					/>
+				</div>
+				<div class="settings-field">
+					<label class="settings-field-label" for="relay-context">
+						Context tokens (optional)
+					</label>
+					<input
+						id="relay-context"
+						class="input"
+						type="number"
+						min="4096"
+						step="1024"
+						placeholder="e.g. 128000"
+						value={context()}
+						onInput={(event) => setContext(event.currentTarget.value)}
+					/>
+				</div>
+				<div class="settings-field">
+					<label class="settings-field-label" for="relay-custom-key">
+						API key
+					</label>
+					<input
+						id="relay-custom-key"
+						class="input"
+						type="password"
+						autocomplete="new-password"
+						placeholder="Paste a key to replace the saved one"
+						value={apiKey()}
+						onInput={(event) => setApiKey(event.currentTarget.value)}
+					/>
+				</div>
+			</div>
+			<div class="settings-actions">
+				<button
+					type="button"
+					class="btn primary"
+					disabled={save.isPending || !baseUrl().trim() || !model().trim()}
+					onClick={saveEndpoint}
+				>
+					{save.isPending ? "Saving…" : "Save endpoint"}
+				</button>
+			</div>
+			<Show when={error()}>
+				<p class="settings-error">{error()}</p>
+			</Show>
+			<Show when={!error() && status()}>
+				<p class="settings-ok">{status()}</p>
+			</Show>
+		</div>
 	);
 }
 
@@ -1284,12 +1208,12 @@ function AdvancedSection() {
 /* Panel                                                               */
 /* ------------------------------------------------------------------ */
 
-function SettingsPanel(props: { onBack: () => void }) {
+export function SettingsPanel(props: { onBack: () => void; initialSection?: SettingsSectionId | undefined }) {
 	const settings = useQuery(() => settingsQuery);
 	// Land on the section that has work in it: a fresh install opens settings to
-	// connect a subscription, everyone else starts on appearance.
+	// connect a subscription, everyone else starts on the model.
 	const [section, setSection] = createSignal<SettingsSectionId>(
-		(settings.data?.connections.length ?? 0) > 0 ? "appearance" : "connections",
+		props.initialSection ?? ((settings.data?.connections.length ?? 0) > 0 ? "model" : "connections"),
 	);
 	let body: HTMLDivElement | undefined;
 
@@ -1301,7 +1225,7 @@ function SettingsPanel(props: { onBack: () => void }) {
 	const onNavKeyDown = (event: KeyboardEvent) => {
 		if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 		event.preventDefault();
-		const items: SettingsSectionId[] = ["appearance", "connections", "model", "usage", "advanced"];
+		const items: SettingsSectionId[] = ["connections", "model", "usage"];
 		const index = items.indexOf(section());
 		const delta = event.key === "ArrowDown" ? 1 : -1;
 		const next = items[(index + delta + items.length) % items.length] ?? items[0];
@@ -1313,13 +1237,9 @@ function SettingsPanel(props: { onBack: () => void }) {
 	const connected = () => (settings.data?.connections.length ?? 0) > 0;
 
 	const navItems: Array<{ id: SettingsSectionId; label: string; icon: Component; dot?: boolean }> = [
-		{ id: "appearance", label: "Appearance", icon: AppearanceIcon },
 		{ id: "connections", label: "Connections", icon: ConnectionsIcon, dot: connected() },
-		{ id: "model", label: "Default model", icon: ModelIcon },
+		{ id: "model", label: "Model", icon: ModelIcon },
 		{ id: "usage", label: "Usage", icon: UsageIcon },
-		...(settings.data?.canCustom
-			? [{ id: "advanced" as const, label: "Custom endpoint", icon: AdvancedIcon }]
-			: []),
 	];
 
 	return (
@@ -1364,11 +1284,6 @@ function SettingsPanel(props: { onBack: () => void }) {
 						role="tabpanel"
 						aria-label={section()}
 					>
-						<Show when={section() === "appearance"}>
-							<div class="settings-stack">
-								<AppearanceSection />
-							</div>
-						</Show>
 						<Show when={section() === "connections"}>
 							<div class="settings-stack">
 								<ConnectionsSection />
@@ -1383,11 +1298,6 @@ function SettingsPanel(props: { onBack: () => void }) {
 							<Suspense fallback={<SectionLoading />}>
 								<UsageSection />
 							</Suspense>
-						</Show>
-						<Show when={section() === "advanced" && settings.data?.canCustom}>
-							<div class="settings-stack">
-								<AdvancedSection />
-							</div>
 						</Show>
 					</div>
 				</div>
@@ -1434,12 +1344,13 @@ function SettingsLoading(props: { onBack: () => void }) {
  */
 export function SessionSettingsRoute() {
 	const params = useParams({ from: "/s/$sessionId/settings" });
+	const search = useSearch({ from: "/s/$sessionId/settings" });
 	const navigate = useNavigate();
 	const onBack = () => void navigate({ to: "/s/$sessionId", params: { sessionId: params().sessionId } });
 	return (
 		<div class="settings-overlay">
 			<Suspense fallback={<SettingsLoading onBack={onBack} />}>
-				<SettingsPanel onBack={onBack} />
+				<SettingsPanel onBack={onBack} initialSection={search().section} />
 			</Suspense>
 		</div>
 	);
@@ -1454,6 +1365,7 @@ export function SessionSettingsRoute() {
 export function SettingsPage() {
 	const navigate = useNavigate();
 	const router = useRouter();
+	const search = useSearch({ from: "/settings" });
 	const onBack = () => {
 		if (router.history.canGoBack()) {
 			router.history.back();
@@ -1468,7 +1380,7 @@ export function SettingsPage() {
 	};
 	return (
 		<Suspense fallback={<SettingsLoading onBack={onBack} />}>
-			<SettingsPanel onBack={onBack} />
+			<SettingsPanel onBack={onBack} initialSection={search().section} />
 		</Suspense>
 	);
 }

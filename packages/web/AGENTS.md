@@ -38,10 +38,10 @@ web/
     │   ├── OverviewPage.tsx # Root command hub: hero composer, continue card + recent threads, workspace cards
     │   ├── WorkspacePage.tsx# One workspace's threads; new chat; missing/unknown states
     │   ├── SessionPage.tsx# Hydrates session, starts stream, composes the shell
-    │   └── SettingsPage.tsx # Appearance + connections + default model; overlay and standalone
+    │   └── SettingsPage.tsx # Connections + model (incl. custom endpoint) + usage; overlay and standalone
     └── components/
         ├── AppShell.tsx        # Shared sidebar + main-pane frame for all pages
-        ├── Sidebar.tsx         # Workspace switcher, session list, new chat
+        ├── Sidebar.tsx         # Workspace switcher, session list, new chat, footer (status/usage/settings/theme)
         ├── ChatView.tsx        # Message list + in-flight draft + auto-scroll
         ├── MessageView.tsx     # Turn with an `info` (user) or `brand` (agent) left border, tool panel below
         ├── Markdown.tsx        # markdown-it token stream → Solid vnodes (no innerHTML)
@@ -135,12 +135,18 @@ same font via `relay fonts install` — see `packages/relay/assets/fonts/README.
 
 ### Settings (`/s/:sessionId/settings` and `/settings`)
 
-`pages/SettingsPage.tsx` renders one `SettingsPanel` with five nav sections: **Appearance** (palette cards),
-**Connections** (provider cards), **Default model**, **Usage**, and **Custom endpoint** (only when custom base URLs are
-allowed). A fresh install with no connections opens on Connections; everyone else starts on Appearance. Sections are
-self-contained components that read the shared TanStack queries. Both settings route loaders — and the sidebar chip's
+`pages/SettingsPage.tsx` renders one `SettingsPanel` with three nav sections: **Connections** (provider cards),
+**Model** (default model plus the custom-endpoint card, shown only when custom base URLs are allowed), and **Usage**.
+A fresh install with no connections opens on Connections; everyone else starts on Model. Both settings routes accept
+`?section=connections|model|usage` to deep-link a tab (the sidebar footer's rows use it). Sections are
+self-contained components that read the shared TanStack queries. Both settings route loaders — and the sidebar footer's
 hover/focus — warm settings and model-catalog queries, so the panel paints without its Suspense fallback; that fallback
 is a progress bar rather than a text placeholder.
+
+Appearance is no longer a settings section: the sidebar footer (AmpCode-style) carries a connection-status row
+(dot + count + version, opens Connections), a Usage row (recorded token total, opens Usage), a Settings row, and a
+one-click dark/light toggle persisted through `state/theme.ts`. The footer's token total reads `usageFooterQuery`
+(same cache key as `usageQuery`, `deferStream: true`) so a cold first read can never suspend the shell into BootScreen.
 
 Connections are per preset, not one global key: **OpenCode Go** stores an API key, while **Claude** and **ChatGPT** use
 subscription OAuth (`GET /api/oauth/:provider/start`). Claude uses a paste flow (the provider displays `code#state`,
@@ -155,7 +161,7 @@ The default-model section reads `GET /api/models` (no preset), which returns one
 Saving writes the preset/model/context through `PUT /api/settings`. The form re-hydrates only when the saved payload
 actually changes, so background refetches never clobber unsaved edits.
 
-In-app entry point (the sidebar user chip) opens the **nested overlay** `/s/:sessionId/settings`: the chat stays
+In-app entry point (the sidebar footer's Settings row) opens the **nested overlay** `/s/:sessionId/settings`: the chat stays
 mounted and its stream connected behind it, so opening/closing settings is instant and nothing is lost. The standalone
 `/settings` route serves CLI deep links (the CLI blocks until a connection is set) and overview/workspace entry points;
 its **Back** button returns through router history when the page was opened inside the app, and otherwise falls back to

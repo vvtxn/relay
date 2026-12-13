@@ -20,7 +20,7 @@ import {
 } from "#/api/queries.ts";
 import { BootScreen } from "#/components/BootScreen.tsx";
 import { OverviewPage } from "#/pages/OverviewPage.tsx";
-import { SessionSettingsRoute, SettingsPage } from "#/pages/SettingsPage.tsx";
+import { SessionSettingsRoute, SettingsPage, type SettingsSectionId } from "#/pages/SettingsPage.tsx";
 import { WorkspacePage } from "#/pages/WorkspacePage.tsx";
 
 /**
@@ -43,6 +43,12 @@ async function warmSettingsRoute(): Promise<void> {
 		queryClient.ensureQueryData(settingsQuery),
 		queryClient.ensureQueryData(modelCatalogQuery),
 	]);
+}
+
+/** `?section=` deep-links a settings tab (the sidebar footer's Usage row). */
+function validateSettingsSearch(search: Record<string, unknown>): { section?: SettingsSectionId } {
+	const section = search.section;
+	return section === "connections" || section === "model" || section === "usage" ? { section } : {};
 }
 
 /** Root view: every workspace, plus a way back into the last chat. */
@@ -154,6 +160,7 @@ function SessionRouteError(props: { error: Error }) {
 const sessionSettingsRoute = createRoute({
 	getParentRoute: () => sessionRoute,
 	path: "settings",
+	validateSearch: validateSettingsSearch,
 	loader: {
 		// Warm the overlay's data before it commits so opening it from a thread
 		// never shows the Suspense fallback.
@@ -165,6 +172,7 @@ const sessionSettingsRoute = createRoute({
 const settingsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/settings",
+	validateSearch: validateSettingsSearch,
 	loader: {
 		// Standalone settings (CLI deep links, workspace/session entry points).
 		handler: () => warmSettingsRoute(),

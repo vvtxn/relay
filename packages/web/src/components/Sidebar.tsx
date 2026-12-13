@@ -3,12 +3,22 @@ import { Link, useNavigate } from "@tanstack/solid-router";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
 import type { WorkspaceSummary } from "@vvtxn/relay/core/sessions/index.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
-import { modelCatalogQuery, sessionsQuery, settingsQuery, workspaceQuery, workspacesQuery } from "#/api/queries.ts";
+import {
+	modelCatalogQuery,
+	sessionsQuery,
+	settingsQuery,
+	usageFooterQuery,
+	usageQuery,
+	workspaceQuery,
+	workspacesQuery,
+} from "#/api/queries.ts";
 import { unregisterWorkspace } from "#/api/mutations.ts";
 import { startChat } from "#/api/open-chat.ts";
 import { addWorkspace } from "#/api/workspaces.ts";
 import { queryKeys } from "#/api/query-client.ts";
 import { formatExactTime, formatRelativeTime, threadPreview } from "#/state/format.ts";
+import { setTheme, theme } from "#/state/theme.ts";
+import { VERSION } from "#/version.ts";
 import { displayPath, lastWorkspace, resolveWorkspaceInput, workspaceName } from "#/state/workspace.ts";
 
 /** Latest threads shown per workspace in the sidebar tree; the pane lists them all. */
@@ -17,17 +27,33 @@ const SIDEBAR_THREAD_LIMIT = 3;
 export function Sidebar(props: {
 	activeSessionId: string | null;
 	activeWorkspace: string | null;
-	onOpenSettings: () => void;
+	onOpenSettings: (section?: "connections" | "model" | "usage") => void;
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const workspaces = useQuery(() => workspacesQuery);
 	const defaultWorkspace = useQuery(() => workspaceQuery);
+	const settings = useQuery(() => settingsQuery);
+	const usageFooter = useQuery(() => usageFooterQuery);
 
 	/** Warm the settings overlay on intent so opening it paints immediately. */
 	const prefetchSettings = () => {
 		void queryClient.prefetchQuery(settingsQuery);
 		void queryClient.prefetchQuery(modelCatalogQuery);
+	};
+	const prefetchUsage = () => {
+		prefetchSettings();
+		void queryClient.prefetchQuery(usageQuery);
+	};
+
+	/** Footer status: how many subscriptions are connected, and recorded tokens. */
+	const connectedCount = () => settings.data?.connections.length ?? 0;
+	const totalTokens = () => {
+		const models = usageFooter.data?.models ?? [];
+		const total = models.reduce((sum, model) => sum + model.inputTokens + model.outputTokens, 0);
+		if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(total >= 10_000_000 ? 0 : 1)}M`;
+		if (total >= 1_000) return `${(total / 1_000).toFixed(total >= 100_000 ? 0 : 1)}k`;
+		return String(total);
 	};
 	const [expanded, setExpanded] = createSignal<Set<string>>(
 		new Set(props.activeWorkspace ? [props.activeWorkspace] : []),
@@ -325,15 +351,112 @@ export function Sidebar(props: {
 			<div class="sidebar-footer">
 				<button
 					type="button"
-					class="sidebar-user"
-					title="Open settings"
+					class="sidebar-footer-row"
+					title={
+						connectedCount() > 0
+							? `${connectedCount()} subscription${connectedCount() === 1 ? "" : "s"} connected — manage connections`
+							: "No subscriptions connected — connect one"
+					}
 					onPointerEnter={prefetchSettings}
 					onFocus={prefetchSettings}
-					onClick={props.onOpenSettings}
+					onClick={() => props.onOpenSettings("connections")}
 				>
-					<span class="status-meta">settings</span>
-					<span class="sidebar-user-action">open</span>
+					<span class="sidebar-footer-dot" classList={{ on: connectedCount() > 0 }} aria-hidden="true" />
+					<span class="sidebar-footer-label">
+						{connectedCount() > 0 ? `${connectedCount()} connected` : "Connect a provider"}
+					</span>
+					<span class="sidebar-footer-meta">v{VERSION}</span>
 				</button>
+				<button
+					type="button"
+					class="sidebar-footer-row"
+					title="Recorded token usage"
+					onPointerEnter={prefetchUsage}
+					onFocus={prefetchUsage}
+					onClick={() => props.onOpenSettings("usage")}
+				>
+					<svg
+						class="sidebar-footer-icon"
+						viewBox="0 0 16 16"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.3"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M2.5 13.5h11" />
+						<path d="M4 13.5V9" />
+						<path d="M8 13.5V4.5" />
+						<path d="M12 13.5V7" />
+					</svg>
+					<span class="sidebar-footer-label">Usage</span>
+					<span class="sidebar-footer-meta">{totalTokens()} tokens</span>
+				</button>
+				<div class="sidebar-footer-actions">
+					<button
+						type="button"
+						class="sidebar-footer-row grow"
+						title="Open settings"
+						onPointerEnter={prefetchSettings}
+						onFocus={prefetchSettings}
+						onClick={() => props.onOpenSettings()}
+					>
+						<svg
+							class="sidebar-footer-icon"
+							viewBox="0 0 16 16"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.3"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+						>
+							<circle cx="8" cy="8" r="2.2" />
+							<path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4" />
+						</svg>
+						<span class="sidebar-footer-label">Settings</span>
+					</button>
+					<button
+						type="button"
+						class="sidebar-footer-theme"
+						title={theme() === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+						aria-label="Toggle theme"
+						onClick={() => setTheme(theme() === "dark" ? "light" : "dark")}
+					>
+						<Show
+							when={theme() === "dark"}
+							fallback={
+								<svg
+									class="sidebar-footer-icon"
+									viewBox="0 0 16 16"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.3"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+								>
+									<path d="M13.5 9.5A5.8 5.8 0 0 1 6.5 2.5a5.8 5.8 0 1 0 7 7Z" />
+								</svg>
+							}
+						>
+							<svg
+								class="sidebar-footer-icon"
+								viewBox="0 0 16 16"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.3"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<circle cx="8" cy="8" r="3" />
+								<path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+							</svg>
+						</Show>
+					</button>
+				</div>
 			</div>
 		</aside>
 	);
