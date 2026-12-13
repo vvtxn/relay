@@ -1,12 +1,12 @@
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
-import type { BoxLifecycleState, BoxSummary, RunSummary } from "@vvtxn/client/protocol.ts";
+import type { BoxLifecycleState, BoxSummary, OpenSessionResponse, RunSummary } from "@vvtxn/client/protocol.ts";
 import { boxesQuery, runsQuery } from "#/api/queries.ts";
 import { streamState } from "#/state/session.ts";
 import { openDiffPreview } from "#/state/diff-preview.ts";
-import { runPhaseLabel } from "#/state/format.ts";
+import { formatCost, formatDuration, formatTokens, runPhaseLabel } from "#/state/format.ts";
 import { setInspectorOpen } from "#/state/inspector.ts";
-import { changedFiles, compactCount, formatCost, formatDuration, sessionBox, sessionRun } from "#/state/stats.ts";
+import { changedFiles, sessionRun } from "#/state/stats.ts";
 
 /**
  * Expanding right-hand panel with the live numbers behind one thread: run
@@ -32,8 +32,10 @@ const BOX_STATE_LABEL: Record<BoxLifecycleState, string> = {
 	error: "error",
 };
 
+type StateTone = "running" | "warning" | "error" | "idle";
+
 /** Which accent a lifecycle state takes; paused/stopped is not a failure. */
-function boxStateTone(state: BoxLifecycleState): "running" | "warning" | "error" | "idle" {
+function boxStateTone(state: BoxLifecycleState): StateTone {
 	switch (state) {
 		case "ready":
 		case "busy":
@@ -66,12 +68,16 @@ function Row(props: { label: string; value: string; title?: string }) {
 	);
 }
 
-function StateBadge(props: { tone: "running" | "warning" | "error" | "idle"; label: string }) {
+/** The one row whose value is a dot + label rather than text. */
+function StateRow(props: { tone: StateTone; label: string }) {
 	return (
-		<span class="inspector-state" data-tone={props.tone}>
-			<span class="inspector-dot" />
-			{props.label}
-		</span>
+		<div class="inspector-row">
+			<span class="inspector-row-key">state</span>
+			<span class="inspector-state" data-tone={props.tone}>
+				<span class="inspector-dot" />
+				{props.label}
+			</span>
+		</div>
 	);
 }
 
@@ -82,10 +88,7 @@ function BoxDetails(props: { box: BoxSummary; leased: boolean }) {
 			<Show when={!props.leased}>
 				<p class="inspector-note">no box leased right now — showing the last one used</p>
 			</Show>
-			<div class="inspector-row">
-				<span class="inspector-row-key">state</span>
-				<StateBadge tone={boxStateTone(box().state)} label={BOX_STATE_LABEL[box().state]} />
-			</div>
+			<StateRow tone={boxStateTone(props.box.state)} label={BOX_STATE_LABEL[props.box.state]} />
 			<Row label="profile" value={box().profile} />
 			<Row label="cpu" value={`${box().cpus} vCPU`} />
 			<Row label="memory" value={`${box().memoryMiB} MiB`} />
@@ -128,18 +131,15 @@ function RunSection(props: { run: RunSummary | null; sessionStartedAt: string; q
 		return Number.isNaN(started) ? null : now() - started;
 	};
 
-	const phase = () => run()?.phase ?? streamState().phase ?? null;
+	const phase = () => run()?.phase ?? streamState().phase;
 
 	return (
 		<Section title="run">
-			<div class="inspector-row">
-				<span class="inspector-row-key">state</span>
-				<StateBadge
-					tone={streamState().running ? "running" : "idle"}
-					label={streamState().running ? "running" : "idle"}
-				/>
-			</div>
-			<Row label="phase" value={phase() ? runPhaseLabel(phase() ?? undefined) : "—"} />
+			<StateRow
+				tone={streamState().running ? "running" : "idle"}
+				label={streamState().running ? "running" : "idle"}
+			/>
+			<Row label="phase" value={runPhaseLabel(phase() ?? undefined) ?? "—"} />
 			<Show when={props.queuePosition !== null}>
 				<Row label="queue" value={`#${props.queuePosition}`} />
 			</Show>
@@ -209,7 +209,7 @@ function ChangedFiles() {
 	);
 }
 
-export function SessionInspector(props: { sessionId: string; sessionStartedAt: string; branch: string | null }) {
+export function SessionInspector(props: { sessionId: string; session: OpenSessionResponse }) {
 	const boxes = useQuery(() => boxesQuery(true));
 	const runs = useQuery(() => runsQuery(true));
 
@@ -219,13 +219,16 @@ export function SessionInspector(props: { sessionId: string; sessionStartedAt: s
 	const runList = createMemo(() => (runs.isPending ? [] : (runs.data ?? [])));
 	const run = createMemo(() => sessionRun(props.sessionId, runList()));
 
-	const leased = createMemo(() => sessionBox(streamState().boxId ?? run()?.boxId ?? null, pool()));
-	/** No lease (idle thread): fall back to the most recently used pool box. */
-	const lastUsed = createMemo(() => {
-		if (leased()) return null;
+	/** The box this run leased, resolved against the pool for its capacity. */
+	const leased = createMemo(() => {
+		const id = streamState().boxId ?? run()?.boxId;
+		return id ? (pool().find((box) => box.boxId === id) ?? null) : null;
+	});
+	/** No lease (idle thread): the most recently used box, so it still shows where last it ran. */
+	const box = createMemo(() => {
+		if (leased()) return leased();
 		return [...pool()].sort((a, b) => (b.lastUsedAt > a.lastUsedAt ? 1 : -1))[0] ?? null;
 	});
-	const box = createMemo(() => leased() ?? lastUsed());
 
 	return (
 		<aside class="inspector" aria-label="Session stats">
@@ -245,12 +248,12 @@ export function SessionInspector(props: { sessionId: string; sessionStartedAt: s
 			<div class="inspector-body">
 				<RunSection
 					run={run()}
-					sessionStartedAt={props.sessionStartedAt}
+					sessionStartedAt={props.session.header.timestamp}
 					queuePosition={streamState().queuePosition}
 				/>
 
 				<Section title="tokens">
-					<Row label="spent" value={compactCount(streamState().tokens)} />
+					<Row label="spent" value={formatTokens(streamState().tokens)} />
 					<Row label="cost" value={formatCost(streamState().cost)} />
 					<Row
 						label="model"
@@ -260,7 +263,7 @@ export function SessionInspector(props: { sessionId: string; sessionStartedAt: s
 				</Section>
 
 				<Section title="workspace">
-					<Row label="branch" value={props.branch ?? "—"} />
+					<Row label="branch" value={props.session.branch ?? "—"} />
 					<ChangedFiles />
 				</Section>
 

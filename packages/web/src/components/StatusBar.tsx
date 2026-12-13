@@ -1,6 +1,5 @@
-import type { BoxSummary } from "@vvtxn/client/protocol.ts";
 import { streamState } from "#/state/session.ts";
-import { formatCost } from "#/state/stats.ts";
+import { formatCost } from "#/state/format.ts";
 import { inspectorOpen, toggleInspector } from "#/state/inspector.ts";
 
 /**
@@ -8,7 +7,7 @@ import { inspectorOpen, toggleInspector } from "#/state/inspector.ts";
  * readout plus the toggle for the stats panel. Box state and the finer numbers
  * live in the panel itself — this bar stays a glance, not a dashboard.
  */
-export function StatusBar(props: { branch: string | null; box?: BoxSummary | undefined }) {
+export function StatusBar(props: { branch: string | null }) {
 	return (
 		<header class="status-bar">
 			<div class="status-left">

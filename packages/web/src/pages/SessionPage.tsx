@@ -79,18 +79,14 @@ export function SessionPage() {
 						inert={settingsOpen()}
 						onOpenSettings={goToSettings}
 					>
-						<StatusBar branch={session.data!.branch} box={session.data!.box} />
+						<StatusBar branch={session.data!.branch} />
 						<div class="session-stage">
 							<div class="session-pane">
 								<ChatView sessionId={sessionId()} model={config.data!.model} version={VERSION} />
 								<Composer sessionId={sessionId()} defaultModel={config.data!.model} />
 							</div>
 							<Show when={inspectorOpen()}>
-								<SessionInspector
-									sessionId={sessionId()}
-									sessionStartedAt={session.data!.header.timestamp}
-									branch={session.data!.branch}
-								/>
+								<SessionInspector sessionId={sessionId()} session={session.data!} />
 							</Show>
 							<DiffModal />
 						</div>

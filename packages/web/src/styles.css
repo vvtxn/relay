@@ -4020,10 +4020,6 @@ body {
 	color: var(--relay-success, #a8b0a8);
 }
 
-.inspector-state[data-tone="responding"] {
-	color: var(--relay-brand, #c0c0c0);
-}
-
 .inspector-state[data-tone="warning"] {
 	color: var(--relay-warning, #b8b0a0);
 }
