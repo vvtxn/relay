@@ -1,23 +1,11 @@
 import { RelayClient } from "@vvtxn/client/client.ts";
-import { readStoredServerUrl } from "./storage.ts";
 
 /**
- * Fetch wrapper for the browser: same-origin requests carry no credentials
- * beyond the stored server URL, because every request already runs as the
- * machine's single local user.
+ * The browser client always talks to the origin that served the SPA: in dev
+ * Vite proxies `/api` to the server, and in production the server serves both.
+ * An empty baseUrl means "relative to the current page".
  */
-function browserFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-	return fetch(input, init);
-}
-
-export const serverUrl = readStoredServerUrl();
+export const client = new RelayClient({ baseUrl: "" });
 
 /** Human-readable server location for errors and settings. */
-export const serverLabel = serverUrl || globalThis.location?.origin || "same origin";
-
-/** Prefix a server-relative path (artifact URLs) with the configured origin. */
-export function absoluteUrl(path: string): string {
-	return serverUrl ? `${serverUrl}${path}` : path;
-}
-
-export const client = new RelayClient({ baseUrl: serverUrl, fetch: browserFetch });
+export const serverLabel = globalThis.location?.origin ?? "same origin";

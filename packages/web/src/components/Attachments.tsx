@@ -1,6 +1,5 @@
 import { For, Show } from "solid-js";
 import { attachmentUrl, type AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
-import { absoluteUrl } from "#/api/client.ts";
 
 /**
  * Media gallery for one message or tool result. Images open full size in a new
@@ -17,10 +16,10 @@ export function Attachments(props: { sessionId: string; attachments: AttachmentR
 }
 
 function Attachment(props: { sessionId: string; attachment: AttachmentRef }) {
-	const url = () => absoluteUrl(attachmentUrl(props.sessionId, props.attachment));
+	const url = () => attachmentUrl(props.sessionId, props.attachment);
 	const poster = () => {
 		const thumbnail = props.attachment.thumbnail;
-		return thumbnail ? absoluteUrl(attachmentUrl(props.sessionId, thumbnail)) : undefined;
+		return thumbnail ? attachmentUrl(props.sessionId, thumbnail) : undefined;
 	};
 	const video = () => props.attachment.mime.startsWith("video/");
 

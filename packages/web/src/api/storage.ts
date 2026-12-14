@@ -1,6 +1,5 @@
 /** Browser storage for client-side preferences. Never throws (private mode, SSR). */
 
-const SERVER_URL_KEY = "relay.serverUrl";
 const CWD_KEY = "relay.cwd";
 const THEME_KEY = "relay.theme";
 const SESSION_ID_KEY = "relay.sessionId";
@@ -9,14 +8,6 @@ const SIDEBAR_KEY = "relay.sidebar";
 
 /** The two palettes the web client offers; dark is the default. */
 export type ThemePreference = "dark" | "light";
-
-/**
- * Empty means same-origin. That is the default so the app works in both dev
- * (Vite proxies `/api` to the server) and production (the server serves the
- * SPA and API from one origin). Set `relay.serverUrl` in localStorage to point
- * at a different server, which then needs to allow the browser origin.
- */
-const DEFAULT_SERVER_URL = "";
 
 function read(key: string): string | null {
 	try {
@@ -32,14 +23,6 @@ function write(key: string, value: string): void {
 	} catch {
 		// Storage unavailable — preference is simply not persisted.
 	}
-}
-
-export function readStoredServerUrl(): string {
-	return read(SERVER_URL_KEY)?.replace(/\/+$/, "") || DEFAULT_SERVER_URL;
-}
-
-export function writeStoredServerUrl(url: string): void {
-	write(SERVER_URL_KEY, url.replace(/\/+$/, ""));
 }
 
 export function readStoredCwd(): string | null {

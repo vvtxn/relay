@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query";
 import { attachmentUrl, type AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import type { LlmModelSelection } from "@vvtxn/client/protocol.ts";
 import type { SessionStreamState } from "@vvtxn/client/session-state.ts";
-import { absoluteUrl } from "#/api/client.ts";
 import { filesQuery } from "#/api/queries.ts";
 import { cancelRun, sendMessage, uploadAttachment } from "#/api/mutations.ts";
 import { appendError, appendUserMessage, setRunning, setThreadModel, streamState } from "#/state/session.ts";
@@ -216,11 +215,7 @@ export function Composer(props: { sessionId: string; defaultModel: string }) {
 										when={attachment.mime.startsWith("image/")}
 										fallback={<span class="composer-attachment-icon">▶</span>}
 									>
-										<img
-											src={absoluteUrl(attachmentUrl(props.sessionId, attachment))}
-											alt=""
-											loading="lazy"
-										/>
+										<img src={attachmentUrl(props.sessionId, attachment)} alt="" loading="lazy" />
 									</Show>
 									<span class="composer-attachment-name">{attachment.name}</span>
 									<button

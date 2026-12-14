@@ -282,9 +282,9 @@ pnpm web:build   # vite build → packages/web/dist
 pnpm relay       # the local server serves the bundled SPA on 127.0.0.1:7444 (source; installed binary uses 7433)
 ```
 
-Server URL defaults to same-origin (`""`), because the relay commands build and serve the SPA themselves. Override it
-per browser via the localStorage key `relay.serverUrl` to point at a different server (which must then allow this
-browser origin).
+The browser client is always same-origin (`baseUrl: ""`): the relay commands build and serve the SPA themselves, and
+in dev Vite proxies `/api` to the server. There is no runtime override — a different server means opening the app from
+that server.
 
 ## Dependencies
 
