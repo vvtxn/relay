@@ -20,9 +20,6 @@ export const startOAuth = (provider: string) => runApi((api) => api.startOAuth(p
 /** Complete the paste flow with the provider-displayed code. */
 export const completeOAuth = (provider: string, code: string) => runApi((api) => api.completeOAuth(provider, code));
 
-/** Remove a stored subscription credential. */
-export const disconnectOAuth = (provider: string) => runApi((api) => api.disconnectOAuth(provider));
-
 /** Abandon a pending subscription sign-in (closes the server's loopback listener). */
 export const cancelOAuth = (provider: string) => runApi((api) => api.cancelOAuth(provider));
 

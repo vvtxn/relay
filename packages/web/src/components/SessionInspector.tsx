@@ -62,11 +62,10 @@ function Section(props: { title: string; children: JSX.Element }) {
 }
 
 /** A dot + label, for anything that names a lifecycle state. */
-function StatusPill(props: { tone: Tone; label: string; key?: string }) {
+function StatusPill(props: { tone: Tone; label: string }) {
 	return (
 		<span class="inspector-pill" data-tone={props.tone}>
 			<span class="inspector-dot" />
-			{props.key && <span class="inspector-pill-key">{props.key}</span>}
 			{props.label}
 		</span>
 	);
@@ -241,6 +240,7 @@ export function SessionInspector(props: { sessionId: string; open: boolean }) {
 
 	return (
 		<aside
+			id="session-inspector"
 			class="inspector"
 			data-collapsed={props.open ? undefined : ""}
 			aria-label="Session stats"

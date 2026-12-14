@@ -765,10 +765,15 @@ body {
 /* Status bar                                                          */
 /* ------------------------------------------------------------------ */
 
+/*
+ * One right-aligned group. The left edge stays empty so the collapsed
+ * sidebar's expand chevron (absolutely placed in the gutter) cannot collide
+ * with a label.
+ */
 .status-bar {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: flex-end;
 	gap: 1.25rem;
 	padding: 0.6rem 1rem;
 	background: var(--relay-surface, #101010);
@@ -777,19 +782,11 @@ body {
 	line-height: 1;
 }
 
-.status-left,
-.status-right {
+.status-group {
 	display: flex;
 	align-items: center;
+	gap: 0.85rem;
 	min-width: 0;
-}
-
-.status-left {
-	gap: 0.85rem;
-}
-
-.status-right {
-	gap: 0.85rem;
 }
 
 .status-meta {
@@ -816,12 +813,6 @@ body {
 	color: var(--relay-text-muted, #c0c0c0);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
-}
-
-.status-sep {
-	width: 1px;
-	height: 14px;
-	background: var(--relay-border, #303030);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4078,10 +4069,6 @@ body {
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.inspector-pill-key {
-	color: var(--relay-text-faint, #606060);
 }
 
 .inspector-dot {

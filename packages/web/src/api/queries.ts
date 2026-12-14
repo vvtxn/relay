@@ -18,15 +18,6 @@ export const settingsQuery = queryOptions({
 	staleTime: 5 * 60_000,
 });
 
-/** Model picker options for one preset (live catalog with a curated fallback). */
-export function modelsQuery(preset: string) {
-	return queryOptions({
-		queryKey: queryKeys.models(preset),
-		queryFn: () => runApi((api) => api.listModels(preset)),
-		staleTime: 10 * 60_000,
-	});
-}
-
 /** Models from every connected subscription, for the in-thread selector. */
 export const modelCatalogQuery = queryOptions({
 	queryKey: queryKeys.modelCatalog,
