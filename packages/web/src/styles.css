@@ -305,6 +305,7 @@ body {
 .app {
 	display: flex;
 	height: 100%;
+	position: relative;
 }
 
 .main {
@@ -319,22 +320,93 @@ body {
 /* Sidebar                                                             */
 /* ------------------------------------------------------------------ */
 
+/*
+ * Both side panels animate by width. The inner element keeps a fixed width so
+ * the transition clips it instead of reflowing text on every frame.
+ */
 .sidebar {
 	width: 280px;
 	flex-shrink: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--relay-surface, #101010);
+	border-right: 1px solid var(--relay-border, #303030);
+	transition:
+		width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+		border-right-width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sidebar[data-collapsed] {
+	width: 0;
+	border-right-width: 0;
+}
+
+.sidebar-inner {
+	width: 280px;
+	height: 100%;
+	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 	gap: 0.75rem;
 	padding: 0.85rem;
-	background: var(--relay-surface, #101010);
-	border-right: 1px solid var(--relay-border, #303030);
 	min-height: 0;
 }
 
+/* Header row: brand on the left, collapse chevron on the right. */
 .sidebar-top {
 	display: flex;
 	flex-direction: column;
 	gap: 0.6rem;
+	position: relative;
+}
+
+.sidebar-collapse {
+	position: absolute;
+	top: -0.15rem;
+	right: -0.35rem;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	color: var(--relay-text-faint, #606060);
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 0.95rem;
+	line-height: 1;
+	padding: 0.15rem 0.35rem;
+}
+
+.sidebar-collapse:hover {
+	background: var(--relay-surface-elevated, #181818);
+	border-color: var(--relay-border, #303030);
+	color: var(--relay-text, #f2f2f2);
+}
+
+/* Floats in the gutter while the sidebar is collapsed. */
+.sidebar-expand {
+	position: absolute;
+	top: 0.7rem;
+	left: 0.35rem;
+	z-index: 4;
+	background: var(--relay-surface, #101010);
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 4px;
+	color: var(--relay-text-dim, #808080);
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 0.95rem;
+	line-height: 1;
+	padding: 0.2rem 0.4rem;
+}
+
+.sidebar-expand:hover {
+	border-color: var(--relay-border-label, #808080);
+	color: var(--relay-text, #f2f2f2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sidebar {
+		transition: none;
+	}
 }
 
 .brand {
@@ -3890,13 +3962,29 @@ body {
 /* ------------------------------------------------------------------ */
 
 .inspector {
-	width: 300px;
+	width: 288px;
 	flex-shrink: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--relay-surface, #101010);
+	border-left: 1px solid var(--relay-border, #303030);
+	transition:
+		width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+		border-left-width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.inspector[data-collapsed] {
+	width: 0;
+	border-left-width: 0;
+}
+
+.inspector-inner {
+	width: 288px;
+	height: 100%;
+	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	background: var(--relay-surface, #101010);
-	border-left: 1px solid var(--relay-border, #303030);
 }
 
 .inspector-head {
@@ -3940,14 +4028,14 @@ body {
 	scrollbar-gutter: stable;
 	display: flex;
 	flex-direction: column;
-	gap: 1.1rem;
+	gap: 1.05rem;
 	padding: 0.85rem;
 }
 
 .inspector-section {
 	display: flex;
 	flex-direction: column;
-	gap: 0.4rem;
+	gap: 0.45rem;
 	min-width: 0;
 }
 
@@ -3956,56 +4044,44 @@ body {
 	color: var(--relay-text-faint, #606060);
 	text-transform: uppercase;
 	letter-spacing: 0.12em;
-	font-size: 0.68rem;
+	font-size: 0.66rem;
 	font-weight: 600;
 }
 
-.inspector-subhead {
-	margin-top: 0.35rem;
-	color: var(--relay-text-faint, #606060);
-	text-transform: uppercase;
-	letter-spacing: 0.1em;
-	font-size: 0.64rem;
-}
-
-.inspector-row {
+/* One line of panel content: a pill or label on the left, meta on the right. */
+.inspector-line {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	justify-content: space-between;
-	gap: 0.75rem;
+	gap: 0.6rem;
 	min-width: 0;
-	font-size: 0.82rem;
+	font-size: 0.8rem;
 	line-height: 1.5;
 }
 
-.inspector-row-key {
-	color: var(--relay-text-faint, #606060);
-	flex-shrink: 0;
-}
-
-.inspector-row-value {
-	color: var(--relay-text-muted, #c0c0c0);
+.inspector-line-meta {
+	color: var(--relay-text-dim, #808080);
+	font-size: 0.76rem;
 	font-variant-numeric: tabular-nums;
-	text-align: right;
-	min-width: 0;
+	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
-.inspector-muted {
-	color: var(--relay-text-faint, #606060);
-}
-
-.inspector-state {
+.inspector-pill {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.4rem;
-	color: var(--relay-text-muted, #c0c0c0);
+	gap: 0.35rem;
 	min-width: 0;
+	font-size: 0.8rem;
+	color: var(--relay-text-muted, #c0c0c0);
+	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	white-space: nowrap;
+}
+
+.inspector-pill-key {
+	color: var(--relay-text-faint, #606060);
 }
 
 .inspector-dot {
@@ -4016,26 +4092,102 @@ body {
 	background: currentColor;
 }
 
-.inspector-state[data-tone="running"] {
+.inspector-pill[data-tone="running"] {
 	color: var(--relay-success, #a8b0a8);
 }
 
-.inspector-state[data-tone="warning"] {
+.inspector-pill[data-tone="warning"] {
 	color: var(--relay-warning, #b8b0a0);
 }
 
-.inspector-state[data-tone="error"] {
+.inspector-pill[data-tone="error"] {
 	color: var(--relay-error, #c08080);
 }
 
-.inspector-state[data-tone="idle"] {
+.inspector-pill[data-tone="idle"] {
 	color: var(--relay-text-dim, #808080);
+}
+
+/* The two headline numbers. */
+.inspector-tiles {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.5rem;
+}
+
+.inspector-tile {
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	padding: 0.5rem 0.6rem;
+	background: var(--relay-surface-elevated, #181818);
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 6px;
+	min-width: 0;
+}
+
+.inspector-tile-value {
+	color: var(--relay-text, #f2f2f2);
+	font-size: 1.05rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.inspector-tile-key {
+	color: var(--relay-text-faint, #606060);
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	font-size: 0.62rem;
+}
+
+/* Pool consumption bars. */
+.inspector-meters {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	margin-top: 0.15rem;
+}
+
+.inspector-meter {
+	display: grid;
+	grid-template-columns: 2.1rem 1fr auto;
+	align-items: center;
+	gap: 0.45rem;
+	font-size: 0.74rem;
+	line-height: 1.2;
+}
+
+.inspector-meter-key {
+	color: var(--relay-text-faint, #606060);
+}
+
+.inspector-meter-track {
+	height: 4px;
+	border-radius: 999px;
+	background: var(--relay-border, #303030);
+	overflow: hidden;
+}
+
+.inspector-meter-fill {
+	display: block;
+	height: 100%;
+	background: var(--relay-brand, #c0c0c0);
+	transition: width 0.2s ease-out;
+}
+
+.inspector-meter-value {
+	color: var(--relay-text-dim, #808080);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .inspector-note {
 	margin: 0;
 	color: var(--relay-text-faint, #606060);
-	font-size: 0.76rem;
+	font-size: 0.74rem;
 	line-height: 1.5;
 }
 
@@ -4046,8 +4198,9 @@ body {
 .inspector-change-stat {
 	display: inline-flex;
 	align-items: baseline;
-	gap: 0.45rem;
+	gap: 0.4rem;
 	font-variant-numeric: tabular-nums;
+	font-size: 0.78rem;
 }
 
 .inspector-adds {
@@ -4066,7 +4219,7 @@ body {
 	padding: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 0.1rem;
+	gap: 0.05rem;
 }
 
 .inspector-file {
@@ -4075,14 +4228,14 @@ body {
 	align-items: baseline;
 	justify-content: space-between;
 	gap: 0.6rem;
-	padding: 0.2rem 0.35rem;
+	padding: 0.22rem 0.35rem;
 	background: transparent;
 	border: 1px solid transparent;
 	border-radius: 4px;
 	color: var(--relay-text-dim, #808080);
 	cursor: pointer;
 	font-family: var(--relay-font-mono, monospace);
-	font-size: 0.76rem;
+	font-size: 0.74rem;
 	text-align: left;
 }
 
@@ -4110,6 +4263,13 @@ body {
 	font-variant-numeric: tabular-nums;
 }
 
+@media (prefers-reduced-motion: reduce) {
+	.inspector,
+	.inspector-meter-fill {
+		transition: none;
+	}
+}
+
 /* The stats toggle lives in the status bar (always visible, unlike the panel). */
 .status-inspector-toggle {
 	display: inline-flex;
@@ -4134,18 +4294,6 @@ body {
 .status-inspector-toggle[data-open] {
 	color: var(--relay-text, #f2f2f2);
 	border-color: var(--relay-border-label, #808080);
-}
-
-@media (max-width: 900px) {
-	.inspector {
-		position: absolute;
-		top: 0;
-		right: 0;
-		bottom: 0;
-		width: min(320px, 86vw);
-		z-index: 5;
-		box-shadow: var(--relay-shadow-float, 0 6px 18px rgba(0, 0, 0, 0.4));
-	}
 }
 
 /* The session's main pane: the conversation column with the stats panel beside it. */

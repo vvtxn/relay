@@ -57,3 +57,8 @@ export function changedFiles(state: SessionStreamState): ChangedFile[] {
 export function sessionRun(sessionId: string, runs: RunSummary[]): RunSummary | null {
 	return runs.find((run) => run.sessionId === sessionId) ?? null;
 }
+
+/** `4096` → `4 GiB`, `512` → `512 MiB`: box allotments read better in GiB. */
+export function formatMiB(mib: number): string {
+	return mib >= 1024 ? `${+(mib / 1024).toFixed(1)} GiB` : `${mib} MiB`;
+}

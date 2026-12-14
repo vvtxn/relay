@@ -1,41 +1,43 @@
-import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import { createMemo, For, type JSX, Show } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
-import type { BoxLifecycleState, BoxSummary, OpenSessionResponse, RunSummary } from "@vvtxn/client/protocol.ts";
+import type { BoxLifecycleState, BoxSummary, RunSummary } from "@vvtxn/client/protocol.ts";
 import { boxesQuery, runsQuery } from "#/api/queries.ts";
 import { streamState } from "#/state/session.ts";
 import { openDiffPreview } from "#/state/diff-preview.ts";
-import { formatCost, formatDuration, formatTokens, runPhaseLabel } from "#/state/format.ts";
-import { setInspectorOpen } from "#/state/inspector.ts";
-import { changedFiles, sessionRun } from "#/state/stats.ts";
+import { formatCost, formatTokens, runPhaseLabel } from "#/state/format.ts";
+import { setInspectorOpen } from "#/state/panels.ts";
+import { changedFiles, formatMiB, sessionRun } from "#/state/stats.ts";
 
 /**
- * Expanding right-hand panel with the live numbers behind one thread: run
- * phase, box state and resource allotment, time on task, tokens/cost, and the
- * files the agent changed.
+ * The stats panel beside a thread: what the run is costing and what it changed.
+ *
+ * Deliberately narrow in scope — numbers that are not visible anywhere else.
+ * State already on screen is not repeated here: the branch is in the status
+ * bar, the model in the composer, and the run's own state is the phase pill.
  *
  * Nearly everything comes from the session stream store — the same folded state
  * the transcript renders, so the panel can never drift from it. The box pool and
  * the run list are the exceptions: they are queries, enabled only while the panel
- * is mounted, and read defensively so their first fetch cannot suspend the
- * session route (see "Query reads must stay inside their own Suspense boundary"
- * in AGENTS.md).
+ * is open, and read defensively so their first fetch cannot suspend the session
+ * route (see "Query reads must stay inside their own Suspense boundary" in
+ * AGENTS.md).
  */
 
-/** Box lifecycle → what the dot and label say. */
+/** Box lifecycle → the single word the panel prints. */
 const BOX_STATE_LABEL: Record<BoxLifecycleState, string> = {
 	provisioning: "provisioning",
 	starting: "starting",
 	ready: "ready",
-	busy: "busy (running a turn)",
+	busy: "busy",
 	paused: "paused",
 	stopped: "stopped",
 	error: "error",
 };
 
-type StateTone = "running" | "warning" | "error" | "idle";
+type Tone = "running" | "warning" | "error" | "idle";
 
 /** Which accent a lifecycle state takes; paused/stopped is not a failure. */
-function boxStateTone(state: BoxLifecycleState): StateTone {
+function boxStateTone(state: BoxLifecycleState): Tone {
 	switch (state) {
 		case "ready":
 		case "busy":
@@ -59,104 +61,94 @@ function Section(props: { title: string; children: JSX.Element }) {
 	);
 }
 
-function Row(props: { label: string; value: string; title?: string }) {
+/** A dot + label, for anything that names a lifecycle state. */
+function StatusPill(props: { tone: Tone; label: string; key?: string }) {
 	return (
-		<div class="inspector-row" title={props.title ?? props.value}>
-			<span class="inspector-row-key">{props.label}</span>
-			<span class="inspector-row-value">{props.value}</span>
+		<span class="inspector-pill" data-tone={props.tone}>
+			<span class="inspector-dot" />
+			{props.key && <span class="inspector-pill-key">{props.key}</span>}
+			{props.label}
+		</span>
+	);
+}
+
+/** One big number over its label: the panel's main readout. */
+function Tile(props: { value: string; label: string }) {
+	return (
+		<div class="inspector-tile">
+			<span class="inspector-tile-value">{props.value}</span>
+			<span class="inspector-tile-key">{props.label}</span>
 		</div>
 	);
 }
 
-/** The one row whose value is a dot + label rather than text. */
-function StateRow(props: { tone: StateTone; label: string }) {
+/** A `used / max` bar: the pool's consumption, not the box's allotment. */
+function Meter(props: { label: string; used: number; max: number; text: string }) {
+	const pct = () => (props.max > 0 ? Math.min(100, Math.round((props.used / props.max) * 100)) : 0);
 	return (
-		<div class="inspector-row">
-			<span class="inspector-row-key">state</span>
-			<span class="inspector-state" data-tone={props.tone}>
-				<span class="inspector-dot" />
-				{props.label}
+		<div class="inspector-meter" title={`${props.text} (${pct()}%)`}>
+			<span class="inspector-meter-key">{props.label}</span>
+			<span class="inspector-meter-track">
+				<span class="inspector-meter-fill" style={{ width: `${pct()}%` }} />
 			</span>
+			<span class="inspector-meter-value">{props.text}</span>
 		</div>
 	);
 }
 
-function BoxDetails(props: { box: BoxSummary; leased: boolean }) {
+function BoxSection(props: { box: BoxSummary | null; leased: boolean; pending: boolean }) {
 	const box = () => props.box;
 	return (
-		<>
-			<Show when={!props.leased}>
-				<p class="inspector-note">no box leased right now — showing the last one used</p>
-			</Show>
-			<StateRow tone={boxStateTone(props.box.state)} label={BOX_STATE_LABEL[props.box.state]} />
-			<Row label="profile" value={box().profile} />
-			<Row label="cpu" value={`${box().cpus} vCPU`} />
-			<Row label="memory" value={`${box().memoryMiB} MiB`} />
-			<Row label="disk" value={`${box().rootDiskMiB} MiB`} />
-			<Show when={box().capacity}>
-				{(capacity) => (
+		<Section title="box">
+			<Show when={box()} fallback={<p class="inspector-note">{props.pending ? "loading…" : "none"}</p>}>
+				{(current) => (
 					<>
-						<div class="inspector-subhead">pool</div>
-						<Row label="cpu" value={`${capacity().usedCpus} / ${capacity().maxCpus}`} />
-						<Row label="memory" value={`${capacity().usedMemoryMiB} / ${capacity().maxMemoryMiB} MiB`} />
-						<Row label="slots" value={`${capacity().running} / ${capacity().maxRunning}`} />
-						<Show when={(capacity().queued ?? 0) > 0}>
-							<Row label="queued" value={String(capacity().queued)} />
+						<div class="inspector-line">
+							<StatusPill tone={boxStateTone(current().state)} label={BOX_STATE_LABEL[current().state]} />
+							<span class="inspector-line-meta">{current().profile}</span>
+						</div>
+						<Show when={!props.leased}>
+							<p class="inspector-note">last used box — none leased right now</p>
+						</Show>
+						<p class="inspector-note">
+							{current().cpus} vCPU · {formatMiB(current().memoryMiB)} ·{" "}
+							{formatMiB(current().rootDiskMiB)} disk
+						</p>
+						<Show when={current().capacity}>
+							{(capacity) => (
+								<div class="inspector-meters">
+									<Meter
+										label="cpu"
+										used={capacity().usedCpus}
+										max={capacity().maxCpus}
+										text={`${capacity().usedCpus} / ${capacity().maxCpus}`}
+									/>
+									<Meter
+										label="mem"
+										used={capacity().usedMemoryMiB}
+										max={capacity().maxMemoryMiB}
+										text={`${formatMiB(capacity().usedMemoryMiB)} / ${formatMiB(capacity().maxMemoryMiB)}`}
+									/>
+									<Meter
+										label="slots"
+										used={capacity().running}
+										max={capacity().maxRunning}
+										text={`${capacity().running} / ${capacity().maxRunning}`}
+									/>
+								</div>
+							)}
+						</Show>
+						<Show when={current().error}>
+							{(error) => <p class="inspector-note inspector-error">{error()}</p>}
 						</Show>
 					</>
 				)}
 			</Show>
-			<Row label="image" value={box().image.replace(/^localhost\//, "")} title={box().image} />
-			<Show when={box().error}>{(error) => <p class="inspector-note inspector-error">{error()}</p>}</Show>
-		</>
-	);
-}
-
-function RunSection(props: { run: RunSummary | null; sessionStartedAt: string; queuePosition: number | null }) {
-	const run = () => props.run;
-	// One tick per second keeps both durations live without re-rendering the
-	// transcript: only the two label nodes read the clock.
-	const [now, setNow] = createSignal(Date.now());
-	const timer = setInterval(() => setNow(Date.now()), 1_000);
-	onCleanup(() => clearInterval(timer));
-
-	const sessionAge = () => {
-		const started = new Date(props.sessionStartedAt).getTime();
-		return Number.isNaN(started) ? null : now() - started;
-	};
-	const runAge = () => {
-		const active = run();
-		if (!active) return null;
-		const started = new Date(active.startedAt).getTime();
-		return Number.isNaN(started) ? null : now() - started;
-	};
-
-	const phase = () => run()?.phase ?? streamState().phase;
-
-	return (
-		<Section title="run">
-			<StateRow
-				tone={streamState().running ? "running" : "idle"}
-				label={streamState().running ? "running" : "idle"}
-			/>
-			<Row label="phase" value={runPhaseLabel(phase() ?? undefined) ?? "—"} />
-			<Show when={props.queuePosition !== null}>
-				<Row label="queue" value={`#${props.queuePosition}`} />
-			</Show>
-			<Show when={runAge()}>
-				{(age) => <Row label="this run" value={formatDuration(age())} title="Since the current run started" />}
-			</Show>
-			<Row
-				label="session"
-				value={sessionAge() === null ? "—" : formatDuration(sessionAge()!)}
-				title="Since this thread was created"
-			/>
-			<Show when={run()}>{(active) => <Row label="run id" value={active().runId.slice(0, 12)} />}</Show>
 		</Section>
 	);
 }
 
-function ChangedFiles() {
+function ChangesSection() {
 	const files = createMemo(() => changedFiles(streamState()));
 	const totals = createMemo(() =>
 		files().reduce((acc, file) => ({ adds: acc.adds + file.adds, deletes: acc.deletes + file.deletes }), {
@@ -166,52 +158,69 @@ function ChangedFiles() {
 	);
 
 	return (
-		<>
-			<div class="inspector-row">
-				<span class="inspector-row-key">files</span>
-				<span class="inspector-row-value">
-					<Show when={files().length > 0} fallback={<span class="inspector-muted">no changes yet</span>}>
-						<span class="inspector-change-stat">
-							<span>{files().length}</span>
-							<span class="inspector-adds">+{totals().adds}</span>
-							<span class="inspector-dels">−{totals().deletes}</span>
-						</span>
-					</Show>
-				</span>
-			</div>
-			<ul class="inspector-files">
-				<For each={files()}>
-					{(file) => (
-						<li>
-							<button
-								type="button"
-								class="inspector-file"
-								title={`${file.path}${file.touches > 1 ? ` (${file.touches} edits)` : ""} — review diff`}
-								onClick={() =>
-									openDiffPreview({
-										name: file.path.split("/").pop() ?? file.path,
-										path: file.path,
-										diff: file.diff,
-									})
-								}
-							>
-								<span class="inspector-file-path">{file.path}</span>
-								<span class="inspector-file-stat">
-									<span class="inspector-adds">+{file.adds}</span>
-									<span class="inspector-dels">−{file.deletes}</span>
-								</span>
-							</button>
-						</li>
-					)}
-				</For>
-			</ul>
-		</>
+		<Section title="changes">
+			<Show when={files().length > 0} fallback={<p class="inspector-note">no files changed yet</p>}>
+				<div class="inspector-line">
+					<span class="inspector-line-meta">
+						{files().length} {files().length === 1 ? "file" : "files"}
+					</span>
+					<span class="inspector-change-stat">
+						<span class="inspector-adds">+{totals().adds}</span>
+						<span class="inspector-dels">−{totals().deletes}</span>
+					</span>
+				</div>
+				<ul class="inspector-files">
+					<For each={files()}>
+						{(file) => (
+							<li>
+								<button
+									type="button"
+									class="inspector-file"
+									title={`${file.path}${file.touches > 1 ? ` (${file.touches} edits)` : ""} — review diff`}
+									onClick={() =>
+										openDiffPreview({
+											name: file.path.split("/").pop() ?? file.path,
+											path: file.path,
+											diff: file.diff,
+										})
+									}
+								>
+									<span class="inspector-file-path">{file.path}</span>
+									<span class="inspector-file-stat">
+										<span class="inspector-adds">+{file.adds}</span>
+										<span class="inspector-dels">−{file.deletes}</span>
+									</span>
+								</button>
+							</li>
+						)}
+					</For>
+				</ul>
+			</Show>
+		</Section>
 	);
 }
 
-export function SessionInspector(props: { sessionId: string; session: OpenSessionResponse }) {
-	const boxes = useQuery(() => boxesQuery(true));
-	const runs = useQuery(() => runsQuery(true));
+/** Run state as one pill: the phase already implies running, so no second row. */
+function RunSection(props: { run: RunSummary | null; queuePosition: number | null }) {
+	const phase = () => props.run?.phase ?? streamState().phase;
+	const running = () => streamState().running;
+	const label = () => (running() ? (runPhaseLabel(phase() ?? undefined) ?? "running") : "idle");
+	return (
+		<Section title="run">
+			<div class="inspector-line">
+				<StatusPill tone={running() ? "running" : "idle"} label={label()} />
+				<Show when={props.queuePosition !== null}>
+					<span class="inspector-line-meta">queued #{props.queuePosition}</span>
+				</Show>
+			</div>
+		</Section>
+	);
+}
+
+export function SessionInspector(props: { sessionId: string; open: boolean }) {
+	// Poll only while the panel is open: a closed panel costs nothing.
+	const boxes = useQuery(() => boxesQuery(props.open));
+	const runs = useQuery(() => runsQuery(props.open));
 
 	// Never read `.data` while a first fetch is in flight: that would suspend the
 	// enclosing boundary and flash the boot screen on the session route.
@@ -231,52 +240,40 @@ export function SessionInspector(props: { sessionId: string; session: OpenSessio
 	});
 
 	return (
-		<aside class="inspector" aria-label="Session stats">
-			<header class="inspector-head">
-				<span class="inspector-title">stats</span>
-				<button
-					type="button"
-					class="inspector-close"
-					aria-label="Collapse stats panel"
-					title="Collapse"
-					onClick={() => setInspectorOpen(false)}
-				>
-					×
-				</button>
-			</header>
-
-			<div class="inspector-body">
-				<RunSection
-					run={run()}
-					sessionStartedAt={props.session.header.timestamp}
-					queuePosition={streamState().queuePosition}
-				/>
-
-				<Section title="tokens">
-					<Row label="spent" value={formatTokens(streamState().tokens)} />
-					<Row label="cost" value={formatCost(streamState().cost)} />
-					<Row
-						label="model"
-						value={streamState().model?.label ?? streamState().model?.model.split("/").pop() ?? "—"}
-						title={streamState().model?.model ?? ""}
-					/>
-				</Section>
-
-				<Section title="workspace">
-					<Row label="branch" value={props.session.branch ?? "—"} />
-					<ChangedFiles />
-				</Section>
-
-				<Section title="box">
-					<Show
-						when={box()}
-						fallback={
-							<p class="inspector-note">{boxes.isPending ? "loading box pool…" : "no boxes enabled"}</p>
-						}
+		<aside
+			class="inspector"
+			data-collapsed={props.open ? undefined : ""}
+			aria-label="Session stats"
+			aria-hidden={props.open ? undefined : "true"}
+		>
+			{/* Fixed-width inner: the width animation clips it instead of reflowing text. */}
+			<div class="inspector-inner" inert={props.open ? undefined : true}>
+				<header class="inspector-head">
+					<span class="inspector-title">stats</span>
+					<button
+						type="button"
+						class="inspector-close"
+						aria-label="Collapse stats panel"
+						title="Collapse"
+						onClick={() => setInspectorOpen(false)}
 					>
-						{(current) => <BoxDetails box={current()} leased={leased() !== null} />}
-					</Show>
-				</Section>
+						×
+					</button>
+				</header>
+
+				<div class="inspector-body">
+					<RunSection run={run()} queuePosition={streamState().queuePosition} />
+
+					<Section title="spend">
+						<div class="inspector-tiles">
+							<Tile value={formatTokens(streamState().tokens)} label="tokens" />
+							<Tile value={formatCost(streamState().cost)} label="cost" />
+						</div>
+					</Section>
+
+					<ChangesSection />
+					<BoxSection box={box()} leased={leased() !== null} pending={boxes.isPending} />
+				</div>
 			</div>
 		</aside>
 	);

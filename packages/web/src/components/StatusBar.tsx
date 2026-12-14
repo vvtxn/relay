@@ -1,6 +1,6 @@
 import { streamState } from "#/state/session.ts";
 import { formatCost } from "#/state/format.ts";
-import { inspectorOpen, toggleInspector } from "#/state/inspector.ts";
+import { inspectorOpen, toggleInspector } from "#/state/panels.ts";
 
 /**
  * The session's top bar: branch on the left, and on the right a compact cost

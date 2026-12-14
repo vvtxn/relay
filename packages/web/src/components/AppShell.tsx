@@ -1,6 +1,7 @@
-import { Suspense } from "solid-js";
+import { Show, Suspense } from "solid-js";
 import type { JSX } from "solid-js";
 import { Sidebar } from "#/components/Sidebar.tsx";
+import { sidebarOpen, toggleSidebar } from "#/state/panels.ts";
 
 /**
  * The app frame shared by every page: the workspace sidebar next to a page-owned
@@ -27,9 +28,21 @@ export function AppShell(props: {
 				<Sidebar
 					activeSessionId={props.activeSessionId}
 					activeWorkspace={props.activeWorkspace}
+					open={sidebarOpen()}
 					onOpenSettings={props.onOpenSettings}
 				/>
 			</Suspense>
+			<Show when={!sidebarOpen()}>
+				<button
+					type="button"
+					class="sidebar-expand"
+					aria-label="Expand sidebar"
+					title="Expand sidebar"
+					onClick={toggleSidebar}
+				>
+					›
+				</button>
+			</Show>
 			<main class="main">{props.children}</main>
 		</div>
 	);

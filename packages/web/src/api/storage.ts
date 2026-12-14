@@ -5,6 +5,7 @@ const CWD_KEY = "relay.cwd";
 const THEME_KEY = "relay.theme";
 const SESSION_ID_KEY = "relay.sessionId";
 const INSPECTOR_KEY = "relay.inspector";
+const SIDEBAR_KEY = "relay.sidebar";
 
 /** The two palettes the web client offers; dark is the default. */
 export type ThemePreference = "dark" | "light";
@@ -74,4 +75,13 @@ export function readStoredInspectorOpen(): boolean {
 
 export function writeStoredInspectorOpen(open: boolean): void {
 	write(INSPECTOR_KEY, open ? "open" : "closed");
+}
+
+/** Whether the workspace sidebar starts collapsed; expanded unless opted out. */
+export function readStoredSidebarOpen(): boolean {
+	return read(SIDEBAR_KEY) !== "closed";
+}
+
+export function writeStoredSidebarOpen(open: boolean): void {
+	write(SIDEBAR_KEY, open ? "open" : "closed");
 }

@@ -18,6 +18,7 @@ import { addWorkspace } from "#/api/workspaces.ts";
 import { queryKeys } from "#/api/query-client.ts";
 import { formatExactTime, formatRelativeTime, formatTokens, threadPreview } from "#/state/format.ts";
 import { setTheme, theme } from "#/state/theme.ts";
+import { setSidebarOpen } from "#/state/panels.ts";
 import { VERSION } from "#/version.ts";
 import { displayPath, lastWorkspace, resolveWorkspaceInput, workspaceName } from "#/state/workspace.ts";
 
@@ -45,6 +46,7 @@ function FooterIcon(props: { children: JSX.Element }) {
 export function Sidebar(props: {
 	activeSessionId: string | null;
 	activeWorkspace: string | null;
+	open: boolean;
 	onOpenSettings: (section?: "connections" | "model" | "usage") => void;
 }) {
 	const queryClient = useQueryClient();
@@ -190,251 +192,267 @@ export function Sidebar(props: {
 	}
 
 	return (
-		<aside class="sidebar">
-			<div class="sidebar-top">
-				<div class="brand">Relay</div>
-				<button
-					type="button"
-					class="btn primary block"
-					disabled={create.isPending || !newChatTarget()}
-					onClick={() => create.mutate()}
-				>
-					{create.isPending ? "Creating…" : "New chat"}
-				</button>
-				<Show when={actionError()}>
-					<p class="workspace-error">{actionError()}</p>
-				</Show>
-			</div>
-
-			<div class="workspace-list">
-				<div class="workspace-label">Workspaces</div>
-				<For each={items()}>
-					{(workspace) => {
-						const open = () => expanded().has(workspace.cwd);
-						const result = createMemo(() => sessionsFor(workspace.cwd));
-						return (
-							<div class="workspace-node">
-								<div
-									class={
-										workspace.cwd === props.activeWorkspace
-											? "workspace-row active"
-											: "workspace-row"
-									}
-								>
-									<button
-										type="button"
-										class="workspace-toggle"
-										aria-expanded={open()}
-										title={open() ? "Collapse" : "Expand"}
-										onClick={() => toggleWorkspace(workspace.cwd)}
-									>
-										{open() ? "▾" : "▸"}
-									</button>
-									<button
-										type="button"
-										class="workspace-name-btn"
-										aria-expanded={open()}
-										title={workspace.cwd}
-										onMouseEnter={() =>
-											void queryClient.prefetchQuery(sessionsQuery(workspace.cwd))
-										}
-										onClick={() => openWorkspace(workspace.cwd)}
-									>
-										<span class="workspace-name">{workspaceName(workspace.cwd)}</span>
-										<span class="workspace-meta">
-											{workspace.exists === false ? (
-												<span class="workspace-missing">missing</span>
-											) : (
-												`${workspace.sessionCount}`
-											)}
-										</span>
-									</button>
-									<button
-										type="button"
-										class="workspace-remove"
-										title="Hide workspace (threads are kept)"
-										disabled={remove.isPending}
-										onClick={() => hideWorkspace(workspace)}
-									>
-										×
-									</button>
-								</div>
-								<Show when={open()}>
-									<div class="tree-sessions">
-										<Show
-											when={result()?.data}
-											fallback={
-												<div class="session-empty">
-													{result()?.isFetching
-														? "Loading…"
-														: result()?.isError
-															? "Failed to load"
-															: "No sessions yet"}
-												</div>
-											}
-										>
-											{(list) => (
-												<Show
-													when={list().length}
-													fallback={<div class="session-empty">No sessions yet</div>}
-												>
-													<For each={list().slice(0, SIDEBAR_THREAD_LIMIT)}>
-														{(session) => (
-															<Link
-																to="/s/$sessionId"
-																params={{ sessionId: session.reference }}
-																class={
-																	session.reference === props.activeSessionId
-																		? "session-item active"
-																		: "session-item"
-																}
-																title={
-																	session.running
-																		? `Running: ${session.runPhase ?? "running"}`
-																		: undefined
-																}
-															>
-																<span class="session-preview">
-																	{session.running && (
-																		<span class="session-running">●</span>
-																	)}
-																	{threadPreview(session, 48)}
-																</span>
-																<span
-																	class="session-time"
-																	title={formatExactTime(session.timestamp)}
-																>
-																	{formatRelativeTime(session.timestamp)}
-																</span>
-															</Link>
-														)}
-													</For>
-													<Show when={list().length > SIDEBAR_THREAD_LIMIT}>
-														<Link
-															to="/w/$token"
-															params={{ token: encodeWorkspaceToken(workspace.cwd) }}
-															class="session-more"
-														>
-															+{list().length - SIDEBAR_THREAD_LIMIT} more…
-														</Link>
-													</Show>
-												</Show>
-											)}
-										</Show>
-									</div>
-								</Show>
-							</div>
-						);
-					}}
-				</For>
-				<Show when={newChatTarget()}>
-					<p class="workspace-hint" title="Workspace new chats start in">
-						{displayPath(newChatTarget())}
-					</p>
-				</Show>
-				<Show
-					when={addOpen()}
-					fallback={
-						<button type="button" class="workspace-add" onClick={() => setAddOpen(true)}>
-							+ Add workspace
-						</button>
-					}
-				>
-					<form class="workspace-add-form" onSubmit={applyCwd}>
-						<input
-							class="input"
-							value={draftCwd()}
-							placeholder="/path/to/project"
-							title="Server-side directory that scopes sessions and confines file tools"
-							onInput={(event) => setDraftCwd(event.currentTarget.value)}
-						/>
-						<Show when={addError()}>
-							<p class="workspace-error">{addError()}</p>
-						</Show>
-						<div class="workspace-add-actions">
-							<button type="button" class="btn ghost" onClick={() => setAddOpen(false)}>
-								Cancel
-							</button>
-							<button type="submit" class="btn" disabled={adding()}>
-								{adding() ? "Checking…" : "Add"}
-							</button>
-						</div>
-					</form>
-				</Show>
-			</div>
-
-			<div class="sidebar-footer">
-				<button
-					type="button"
-					class="sidebar-footer-row"
-					title={
-						connectedCount() > 0
-							? `${connectedCount()} subscription${connectedCount() === 1 ? "" : "s"} connected — manage connections`
-							: "No subscriptions connected — connect one"
-					}
-					onPointerEnter={prefetchSettings}
-					onFocus={prefetchSettings}
-					onClick={() => props.onOpenSettings("connections")}
-				>
-					<span class="sidebar-footer-dot" classList={{ on: connectedCount() > 0 }} aria-hidden="true" />
-					<span class="sidebar-footer-label">
-						{connectedCount() > 0 ? `${connectedCount()} connected` : "Connect a provider"}
-					</span>
-					<span class="sidebar-footer-meta">v{VERSION}</span>
-				</button>
-				<button
-					type="button"
-					class="sidebar-footer-row"
-					title="Recorded token usage"
-					onPointerEnter={prefetchUsage}
-					onFocus={prefetchUsage}
-					onClick={() => props.onOpenSettings("usage")}
-				>
-					<FooterIcon>
-						<path d="M2.5 13.5h11" />
-						<path d="M4 13.5V9" />
-						<path d="M8 13.5V4.5" />
-						<path d="M12 13.5V7" />
-					</FooterIcon>
-					<span class="sidebar-footer-label">Usage</span>
-					<span class="sidebar-footer-meta">{totalTokens()} tokens</span>
-				</button>
-				<div class="sidebar-footer-actions">
+		<aside
+			class="sidebar"
+			data-collapsed={props.open ? undefined : ""}
+			aria-hidden={props.open ? undefined : "true"}
+		>
+			{/* Fixed-width inner: the width animation clips it instead of reflowing text. */}
+			<div class="sidebar-inner" inert={props.open ? undefined : true}>
+				<div class="sidebar-top">
+					<div class="brand">Relay</div>
 					<button
 						type="button"
-						class="sidebar-footer-row grow"
-						title="Open settings"
+						class="sidebar-collapse"
+						aria-label="Collapse sidebar"
+						title="Collapse sidebar"
+						onClick={() => setSidebarOpen(false)}
+					>
+						‹
+					</button>
+					<button
+						type="button"
+						class="btn primary block"
+						disabled={create.isPending || !newChatTarget()}
+						onClick={() => create.mutate()}
+					>
+						{create.isPending ? "Creating…" : "New chat"}
+					</button>
+					<Show when={actionError()}>
+						<p class="workspace-error">{actionError()}</p>
+					</Show>
+				</div>
+
+				<div class="workspace-list">
+					<div class="workspace-label">Workspaces</div>
+					<For each={items()}>
+						{(workspace) => {
+							const open = () => expanded().has(workspace.cwd);
+							const result = createMemo(() => sessionsFor(workspace.cwd));
+							return (
+								<div class="workspace-node">
+									<div
+										class={
+											workspace.cwd === props.activeWorkspace
+												? "workspace-row active"
+												: "workspace-row"
+										}
+									>
+										<button
+											type="button"
+											class="workspace-toggle"
+											aria-expanded={open()}
+											title={open() ? "Collapse" : "Expand"}
+											onClick={() => toggleWorkspace(workspace.cwd)}
+										>
+											{open() ? "▾" : "▸"}
+										</button>
+										<button
+											type="button"
+											class="workspace-name-btn"
+											aria-expanded={open()}
+											title={workspace.cwd}
+											onMouseEnter={() =>
+												void queryClient.prefetchQuery(sessionsQuery(workspace.cwd))
+											}
+											onClick={() => openWorkspace(workspace.cwd)}
+										>
+											<span class="workspace-name">{workspaceName(workspace.cwd)}</span>
+											<span class="workspace-meta">
+												{workspace.exists === false ? (
+													<span class="workspace-missing">missing</span>
+												) : (
+													`${workspace.sessionCount}`
+												)}
+											</span>
+										</button>
+										<button
+											type="button"
+											class="workspace-remove"
+											title="Hide workspace (threads are kept)"
+											disabled={remove.isPending}
+											onClick={() => hideWorkspace(workspace)}
+										>
+											×
+										</button>
+									</div>
+									<Show when={open()}>
+										<div class="tree-sessions">
+											<Show
+												when={result()?.data}
+												fallback={
+													<div class="session-empty">
+														{result()?.isFetching
+															? "Loading…"
+															: result()?.isError
+																? "Failed to load"
+																: "No sessions yet"}
+													</div>
+												}
+											>
+												{(list) => (
+													<Show
+														when={list().length}
+														fallback={<div class="session-empty">No sessions yet</div>}
+													>
+														<For each={list().slice(0, SIDEBAR_THREAD_LIMIT)}>
+															{(session) => (
+																<Link
+																	to="/s/$sessionId"
+																	params={{ sessionId: session.reference }}
+																	class={
+																		session.reference === props.activeSessionId
+																			? "session-item active"
+																			: "session-item"
+																	}
+																	title={
+																		session.running
+																			? `Running: ${session.runPhase ?? "running"}`
+																			: undefined
+																	}
+																>
+																	<span class="session-preview">
+																		{session.running && (
+																			<span class="session-running">●</span>
+																		)}
+																		{threadPreview(session, 48)}
+																	</span>
+																	<span
+																		class="session-time"
+																		title={formatExactTime(session.timestamp)}
+																	>
+																		{formatRelativeTime(session.timestamp)}
+																	</span>
+																</Link>
+															)}
+														</For>
+														<Show when={list().length > SIDEBAR_THREAD_LIMIT}>
+															<Link
+																to="/w/$token"
+																params={{ token: encodeWorkspaceToken(workspace.cwd) }}
+																class="session-more"
+															>
+																+{list().length - SIDEBAR_THREAD_LIMIT} more…
+															</Link>
+														</Show>
+													</Show>
+												)}
+											</Show>
+										</div>
+									</Show>
+								</div>
+							);
+						}}
+					</For>
+					<Show when={newChatTarget()}>
+						<p class="workspace-hint" title="Workspace new chats start in">
+							{displayPath(newChatTarget())}
+						</p>
+					</Show>
+					<Show
+						when={addOpen()}
+						fallback={
+							<button type="button" class="workspace-add" onClick={() => setAddOpen(true)}>
+								+ Add workspace
+							</button>
+						}
+					>
+						<form class="workspace-add-form" onSubmit={applyCwd}>
+							<input
+								class="input"
+								value={draftCwd()}
+								placeholder="/path/to/project"
+								title="Server-side directory that scopes sessions and confines file tools"
+								onInput={(event) => setDraftCwd(event.currentTarget.value)}
+							/>
+							<Show when={addError()}>
+								<p class="workspace-error">{addError()}</p>
+							</Show>
+							<div class="workspace-add-actions">
+								<button type="button" class="btn ghost" onClick={() => setAddOpen(false)}>
+									Cancel
+								</button>
+								<button type="submit" class="btn" disabled={adding()}>
+									{adding() ? "Checking…" : "Add"}
+								</button>
+							</div>
+						</form>
+					</Show>
+				</div>
+
+				<div class="sidebar-footer">
+					<button
+						type="button"
+						class="sidebar-footer-row"
+						title={
+							connectedCount() > 0
+								? `${connectedCount()} subscription${connectedCount() === 1 ? "" : "s"} connected — manage connections`
+								: "No subscriptions connected — connect one"
+						}
 						onPointerEnter={prefetchSettings}
 						onFocus={prefetchSettings}
-						onClick={() => props.onOpenSettings()}
+						onClick={() => props.onOpenSettings("connections")}
 					>
-						<FooterIcon>
-							<circle cx="8" cy="8" r="2.2" />
-							<path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4" />
-						</FooterIcon>
-						<span class="sidebar-footer-label">Settings</span>
+						<span class="sidebar-footer-dot" classList={{ on: connectedCount() > 0 }} aria-hidden="true" />
+						<span class="sidebar-footer-label">
+							{connectedCount() > 0 ? `${connectedCount()} connected` : "Connect a provider"}
+						</span>
+						<span class="sidebar-footer-meta">v{VERSION}</span>
 					</button>
 					<button
 						type="button"
-						class="sidebar-footer-theme"
-						title={theme() === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-						aria-label="Toggle theme"
-						onClick={() => setTheme(theme() === "dark" ? "light" : "dark")}
+						class="sidebar-footer-row"
+						title="Recorded token usage"
+						onPointerEnter={prefetchUsage}
+						onFocus={prefetchUsage}
+						onClick={() => props.onOpenSettings("usage")}
 					>
-						<Show
-							when={theme() === "dark"}
-							fallback={
-								<FooterIcon>
-									<path d="M13.5 9.5A5.8 5.8 0 0 1 6.5 2.5a5.8 5.8 0 1 0 7 7Z" />
-								</FooterIcon>
-							}
+						<FooterIcon>
+							<path d="M2.5 13.5h11" />
+							<path d="M4 13.5V9" />
+							<path d="M8 13.5V4.5" />
+							<path d="M12 13.5V7" />
+						</FooterIcon>
+						<span class="sidebar-footer-label">Usage</span>
+						<span class="sidebar-footer-meta">{totalTokens()} tokens</span>
+					</button>
+					<div class="sidebar-footer-actions">
+						<button
+							type="button"
+							class="sidebar-footer-row grow"
+							title="Open settings"
+							onPointerEnter={prefetchSettings}
+							onFocus={prefetchSettings}
+							onClick={() => props.onOpenSettings()}
 						>
 							<FooterIcon>
-								<circle cx="8" cy="8" r="3" />
-								<path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+								<circle cx="8" cy="8" r="2.2" />
+								<path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4" />
 							</FooterIcon>
-						</Show>
-					</button>
+							<span class="sidebar-footer-label">Settings</span>
+						</button>
+						<button
+							type="button"
+							class="sidebar-footer-theme"
+							title={theme() === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+							aria-label="Toggle theme"
+							onClick={() => setTheme(theme() === "dark" ? "light" : "dark")}
+						>
+							<Show
+								when={theme() === "dark"}
+								fallback={
+									<FooterIcon>
+										<path d="M13.5 9.5A5.8 5.8 0 0 1 6.5 2.5a5.8 5.8 0 1 0 7 7Z" />
+									</FooterIcon>
+								}
+							>
+								<FooterIcon>
+									<circle cx="8" cy="8" r="3" />
+									<path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+								</FooterIcon>
+							</Show>
+						</button>
+					</div>
 				</div>
 			</div>
 		</aside>

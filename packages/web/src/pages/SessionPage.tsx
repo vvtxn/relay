@@ -10,7 +10,7 @@ import { DiffModal } from "#/components/DiffModal.tsx";
 import { StatusBar } from "#/components/StatusBar.tsx";
 import { SessionInspector } from "#/components/SessionInspector.tsx";
 import { ensureSession, startStream, stopStream } from "#/state/session.ts";
-import { inspectorOpen } from "#/state/inspector.ts";
+import { inspectorOpen } from "#/state/panels.ts";
 import { rememberWorkspace, setHomeDir } from "#/state/workspace.ts";
 import { VERSION } from "#/version.ts";
 
@@ -85,9 +85,7 @@ export function SessionPage() {
 								<ChatView sessionId={sessionId()} model={config.data!.model} version={VERSION} />
 								<Composer sessionId={sessionId()} defaultModel={config.data!.model} />
 							</div>
-							<Show when={inspectorOpen()}>
-								<SessionInspector sessionId={sessionId()} session={session.data!} />
-							</Show>
+							<SessionInspector sessionId={sessionId()} open={inspectorOpen()} />
 							<DiffModal />
 						</div>
 					</AppShell>
