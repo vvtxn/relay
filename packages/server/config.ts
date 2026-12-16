@@ -3,7 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import type { ProviderKind } from "@vvtxn/relay/api/types.ts";
-import { homeDir, relayDir, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
+import { homeDir, relayInstance, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
+import { serverStamp } from "@vvtxn/relay/core/server-stamp.ts";
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
 import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
 import type { BoxManagerConfig, BoxProfile, BoxSecret } from "@vvtxn/box/types.ts";
@@ -19,6 +20,10 @@ export interface DatabaseBackend {
 export interface ServerConfig {
 	/** Build serving this process: source (`dev`) or the installed executable (`prod`). */
 	build: ServerBuild;
+	/** Instance identity (`prod`, or `dev-<checkout hash>`). */
+	instance: string;
+	/** Stamp of the code serving this process; changes when the source/binary changes. */
+	stamp: string;
 	/** Port to listen on. */
 	port: number;
 	/** Hostname to bind; Relay is loopback-only. */
@@ -160,12 +165,10 @@ function hostGitHubToken(host: string): string | undefined {
 	}
 }
 
-function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: string): BoxManagerConfig {
-	const dataDir = expandHomePath(envValue(env, "RELAY_BOX_DATA_DIR") ?? join(relayDir(), "boxes"));
-	const cacheDir = expandHomePath(envValue(env, "RELAY_BOX_CACHE_DIR") ?? join(relayDir(), "box-cache"));
-	const workspaceRoot = expandHomePath(
-		envValue(env, "RELAY_SESSION_WORKSPACE_ROOT") ?? join(relayDir(), "workspaces"),
-	);
+function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: string, root: string): BoxManagerConfig {
+	const dataDir = expandHomePath(envValue(env, "RELAY_BOX_DATA_DIR") ?? join(root, "boxes"));
+	const cacheDir = expandHomePath(envValue(env, "RELAY_BOX_CACHE_DIR") ?? join(root, "box-cache"));
+	const workspaceRoot = expandHomePath(envValue(env, "RELAY_SESSION_WORKSPACE_ROOT") ?? join(root, "workspaces"));
 	// `small` is the default ceiling so every selectable profile fits the
 	// default memory budget. Raise both to enable `medium`.
 	const maxProfile = boxProfileEnv(env.RELAY_BOX_MAX_PROFILE, "small", "RELAY_BOX_MAX_PROFILE");
@@ -271,7 +274,8 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		envValue(env, "LLM_BASE_URL") ??
 		(provider === "anthropic" ? DEFAULT_ANTHROPIC_BASE_URL : DEFAULT_OPENAI_BASE_URL);
 
-	const dataDir = expandHomePath(envValue(env, "RELAY_DATA_DIR") ?? relayDir());
+	const resolvedInstance = relayInstance(env);
+	const dataDir = resolvedInstance.root;
 	const database = resolveDatabase(env, dataDir);
 	const publicUrl = `http://${hostname}:${port}`;
 	// The operator owns this machine, so a session workspace may live anywhere.
@@ -302,6 +306,8 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 
 	return {
 		build,
+		instance: resolvedInstance.id,
+		stamp: serverStamp(resolvedInstance),
 		port,
 		hostname,
 		provider,
@@ -327,6 +333,6 @@ export function serverConfigFromEnv(env: Record<string, string | undefined> = { 
 		secretKey,
 		secretKeyFile,
 		staticDir: envValue(env, "RELAY_STATIC_DIR") ?? null,
-		box: boxConfigFromEnv(env, defaultWorkspace.path),
+		box: boxConfigFromEnv(env, defaultWorkspace.path, dataDir),
 	};
 }

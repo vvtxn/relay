@@ -41,7 +41,7 @@ function loadUserConfig(): Partial<RelayConfig> {
 	} catch {
 		try {
 			const dir = relayDir();
-			mkdirSync(dir, { recursive: true });
+			mkdirSync(dir, { recursive: true, mode: 0o700 });
 			writeFileSync(path, JSON.stringify(defaults, null, "\t") + "\n");
 		} catch {
 			/* ignore — read-only fs or similar */

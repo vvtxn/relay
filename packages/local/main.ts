@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve, sep } from "node:path";
 import { getAsset, getAssetKeys, isSea } from "node:sea";
 import { RELAY_ENV_VAR, relayEnv, readEnvLayers } from "@vvtxn/relay/core/env-file.ts";
-import { relayDir } from "@vvtxn/relay/core/paths.ts";
+import { relayBaseDir } from "@vvtxn/relay/core/paths.ts";
 import { VERSION } from "@vvtxn/relay/version.ts";
 
 /**
@@ -16,7 +16,7 @@ import { VERSION } from "@vvtxn/relay/version.ts";
  */
 
 function runtimeRoot(): string {
-	return join(relayDir(), "runtime", VERSION);
+	return join(relayBaseDir(), "runtime", VERSION);
 }
 
 function writeAsset(key: string, root: string): void {
@@ -83,7 +83,7 @@ function loadEnvFiles(): void {
 	// Most specific first: project cwd, then the home data dir. Values are only
 	// filled when absent, so process env > cwd files > home files, and within a
 	// directory `.env.<env>` overrides the shared `.env`.
-	const roots = [process.cwd(), relayDir()];
+	const roots = [process.cwd(), relayBaseDir()];
 	for (const root of roots) {
 		const values = readEnvLayers(root, env);
 		for (const [key, value] of Object.entries(values)) {

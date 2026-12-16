@@ -77,7 +77,7 @@ modules stay Effect-free on purpose.
   can serve several CLI processes, and runs continue after a CLI exits
 - **Uninstall the installed executable**: `relay remove [--purge]` (stops the server, removes the binary + assets;
   keeps `~/.relay` unless `--purge`)
-- **Stop/status the background server**: `pnpm relay stop|status` (build-specific state files)
+- **Stop/status the background server**: `pnpm relay stop|status` (per-instance state under `~/.relay`)
 - **Manage workspaces**: `pnpm relay workspace add|list|remove [path]`
 - **Install the shared terminal font**: `pnpm relay fonts install|status`
 - **Run server (foreground)**: `pnpm relay serve`
@@ -120,8 +120,12 @@ Relay reads a per-build env profile selected by `RELAY_ENV=dev|prod` (default: t
 for the installed executable). Each profile loads `.env.<profile>`; a shared `.env` supplies cross-environment defaults
 and is overridden per key. Process env always wins. `scripts/run-env.ts` searches the main worktree, the current
 worktree root, then the working directory (later wins), so linked worktrees pick up the main checkout's settings; the SEA
-entry searches the working directory, then `~/.relay`. The profile only separates configuration, ports, and state files
-between the two builds — Relay is always fully local. `packages/relay/core/env-file.ts` owns the resolution.
+entry searches the working directory, then `~/.relay`. Separately from the env profile, each server **instance** owns a
+data root: the installed executable keeps `~/.relay`, while a source checkout uses `~/.relay/dev/<checkout-id>` (own
+SQLite DB, settings, boxes, workspaces, config, state file, log, and port lease). A managed dev server whose source stamp
+changed is restarted by the next `pnpm relay`, so code edits are visible without touching ports. `RELAY_DATA_DIR`
+overrides the root for every process of an instance; Relay is always fully local. `packages/relay/core/paths.ts`,
+`server-state.ts`, and `server-stamp.ts` own the instance layout, and `env-file.ts` owns env profile resolution.
 
 - `pnpm relay` — local backend (SQLite) under the `dev` profile; no accounts, no cloud credentials.
 - Every supported key is listed under Environment in `packages/server/AGENTS.md`; write the ones you need into

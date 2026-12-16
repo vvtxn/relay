@@ -42,6 +42,10 @@ export interface HealthResponse {
 	version: string;
 	/** Build serving this process: a source run (`dev`) or the installed executable (`prod`). Absent on older servers. */
 	build?: "dev" | "prod";
+	/** Instance identity (`prod` or `dev-<checkout hash>`). Absent on servers older than the instance layout. */
+	instance?: string;
+	/** Code stamp of the running server. Absent on servers older than the instance layout. */
+	stamp?: string;
 }
 
 /** The server's default workspace directory (used to scope sessions). */

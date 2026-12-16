@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { RELAY_ENV_VAR, relayEnv, readEnvLayers } from "../packages/relay/core/env-file.ts";
+import { RELAY_SOURCE_ROOT_VAR } from "../packages/relay/core/paths.ts";
 
 /**
  * Environment loader for source commands.
@@ -51,6 +53,9 @@ function loadEnv(processEnv: Record<string, string | undefined>): Record<string,
 	for (const [key, value] of Object.entries(processEnv)) {
 		if (value) merged[key] = value;
 	}
+	// Pin the checkout whose source this launcher runs: the bundled CLI and the
+	// source server both derive their dev instance id from it.
+	merged[RELAY_SOURCE_ROOT_VAR] = fileURLToPath(new URL("..", import.meta.url));
 	// Make the resolved profile explicit for the server and every child process.
 	merged[RELAY_ENV_VAR] = env;
 	return merged;

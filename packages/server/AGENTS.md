@@ -197,20 +197,22 @@ id into the main and subagent loops. Requests also carry `User-Agent: relay/<ver
 
 ### Background state
 
-When the CLI supervisor starts the server it sets `RELAY_STATE_FILE` to the build-specific path
-(`~/.relay/server.json`, or `server-dev.json` for source runs); once the listener is
-bound `main.ts` writes `{ url, port, pid, cwd, webUrl }` (mode `0600`, write-then-rename so readers never see a
-partial file) so `relay stop`/`relay status` can find it. A plain `relay serve` leaves no state behind.
+When the CLI supervisor starts the server it sets `RELAY_STATE_FILE` to `<instance root>/server.json`; once the
+listener is bound `main.ts` writes `{ url, port, pid, cwd, webUrl, build, instance, stamp, dataDir }` (mode `0600`,
+write-then-rename so readers never see a partial file) so `relay stop`/`relay status` can find it. A plain
+`relay serve` leaves no state behind, though `/api/health` still advertises its build/instance/stamp so the CLI can
+adopt a matching foreground server.
 
-The configured port is bound strictly: when it is taken the server prints the conflict (stale server, `relay stop`,
-`RELAY_PORT`) and exits with code 75 (`EX_TEMPFAIL`). The CLI supervisor treats that as "another server may be
-starting": it adopts a healthy winner, otherwise it reports the bind error. The server never chooses a random port.
+The configured port is bound strictly: when it is taken the server prints the conflict and exits with code 75
+(`EX_TEMPFAIL`). The CLI chooses the port (explicit `RELAY_PORT`, remembered lease, build default, or a free loopback
+port when the preferred one is occupied) and treats code 75 as "another server may be starting": it adopts a matching
+winner or retries on another free port. The server never chooses a random port itself.
 
 ## API Surface
 
 | Endpoint                     | Method | Purpose                                               |
 | ---------------------------- | ------ | ----------------------------------------------------- |
-| `/api/health`                | GET    | Liveness + version + build                            |
+| `/api/health`                | GET    | Liveness + version + build + instance + stamp         |
 | `/api/config`                | GET    | Effective model + context window                      |
 | `/api/usage`                 | GET    | Recorded token usage per preset/model and day         |
 | `/api/settings`              | GET    | Per-user default selection + connection status        |
@@ -261,10 +263,15 @@ summary when boxes are enabled.
 - Env profile: `RELAY_ENV=dev|prod` (default: the build) selects which `.env.<profile>` the launchers load; the server
   itself only reads the resulting process environment. Startup prints `Environment: <profile>`.
 - Local database: `RELAY_DB_PATH` (default `RELAY_DATA_DIR/relay.db`).
-- `RELAY_PORT` (default 7433 for the installed binary, 7444 for source runs), `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`.
+- `RELAY_DATA_DIR`: instance root for all persistent state. Defaults to `~/.relay` for the installed executable and
+  `~/.relay/dev/<checkout-hash>` for a source checkout; box/workspace/skills/artifact paths derive from it unless their
+  own `RELAY_BOX_*`/`RELAY_SESSION_WORKSPACE_ROOT` overrides are set.
+- `RELAY_PORT`: preferred listen port (default 7433 installed, 7444 for a source instance's first start); the CLI
+  persists a lease per instance and falls back to a free loopback port when the preference is occupied. Explicit
+  `RELAY_PORT` pins the port for that run. Also `RELAY_WORKSPACE`, `RELAY_STATIC_DIR`.
 - `RELAY_MAX_SESSIONS_PER_WORKSPACE`: persisted sessions kept per owner/workspace; `0` = unlimited (the default).
-- Settings storage: `RELAY_SETTINGS_STORE` (`file` default, or `database`), `RELAY_DATA_DIR` (default `~/.relay`),
-  `RELAY_SECRET_KEY` / `RELAY_SECRET_KEY_FILE` (master key; required with the database backend)
+- Settings storage: `RELAY_SETTINGS_STORE` (`file` default, or `database`), `RELAY_SECRET_KEY` /
+  `RELAY_SECRET_KEY_FILE` (master key; required with the database backend)
 - Boxes (on by default; `RELAY_BOX=0` selects unsandboxed host execution with a startup warning):
   `RELAY_BOX_RETENTION_MS` (24h default; applies to stopped boxes), `RELAY_BOX_PROFILE` (`tiny` default),
   `RELAY_BOX_MAX_PROFILE` (`small`), `RELAY_BOX_IMAGE` (`auto` by default; uses `relay-box:local` when loaded),

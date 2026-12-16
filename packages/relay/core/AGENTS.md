@@ -16,8 +16,9 @@ core/
 ├── fonts.ts              # Shared font identity: web faces, CSS stack, terminal install files
 ├── artifacts.ts          # AttachmentRef + artifact URL helpers (browser-pure)
 ├── command.ts            # Child-process helpers (spawn/run)
-├── server-state.ts       # Dev/prod server state + log paths
-├── paths.ts              # relayDir(), homeDir() helpers
+├── server-state.ts       # Per-instance state/log/port-lease paths + ServerState shape
+├── server-stamp.ts       # Code stamp of the serving process (source hash / binary stat)
+├── paths.ts              # relayInstance()/relayDir(): prod vs per-checkout dev data roots
 ├── context.ts            # Context trimming (token estimation, turn-based truncation)
 ├── llm-presets.ts        # Browser-pure provider presets, model lists, auth styles, and selection resolution
 ├── effect.ts             # Shared Effect helpers: attempt, causeMessage, StoreError, storeEffect

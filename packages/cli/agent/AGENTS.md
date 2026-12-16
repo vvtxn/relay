@@ -37,27 +37,36 @@ agent/
 
 ### Server supervision (`server.ts`)
 
+Each **instance** is identified by its build and source checkout: the installed executable is `prod` (root `~/.relay`),
+and a source checkout is `dev-<checkout-hash>` (root `~/.relay/dev/<hash>`). Every instance owns its SQLite database,
+settings/secret, boxes, session workspaces, config, state file (`server.json`), log (`logs/server.log`), and port lease
+(`server.port.json`). `RELAY_DATA_DIR` overrides the root as an escape hatch; source runs pin the checkout via
+`RELAY_SOURCE_ROOT`.
+
 `relay` (default) and `relay web` call `ensureServer({ cwd })`:
 
 1. An explicit `RELAY_SERVER_URL` is attached to, never managed.
-2. A healthy server recorded in this build's state file (`~/.relay/server.json`, or `server-dev.json` for source runs) is
-   reused.
-3. A healthy server answering on the preferred port is adopted even without a state file (e.g. a foreground
-   `relay serve`), provided it is the same build.
-4. Otherwise a detached server is spawned (`node packages/server/entry.ts`) with
-   `RELAY_WORKSPACE=cwd` and `RELAY_PORT` (explicit, else the build's default — 7433 for the installed binary, 7444
-   for source runs).
+2. A healthy server recorded in this instance's state file is reused only if `/api/health` advertises the same `build`,
+   `instance`, and code `stamp`. A managed server with a different stamp is signalled to stop and replaced (only dev
+   source content or a rebuilt installed binary changes the stamp). A state file owned by another instance in the same
+   root is an error.
+3. A healthy foreground `relay serve` on the preferred address is adopted only when its identity and stamp match; the
+   same instance with stale code is a clear error, while another instance/build on that address is avoided.
+4. Otherwise a detached server is spawned (`node packages/server/entry.ts`) with `RELAY_WORKSPACE=cwd`,
+   `RELAY_DATA_DIR=<instance root>`, and a port chosen as explicit `RELAY_PORT`, else the remembered lease, else
+   `7433` (installed) / `7444` (source). If the preferred address is occupied, the CLI asks the OS for a free loopback
+   port, records it as the lease, and spawns there; the server itself still binds strictly and exits 75 on
+   `EADDRINUSE`.
 
-Dev and prod builds keep separate default ports, state files, and logs, so a source run and the installed executable can
-both run at once and never attach to or stop each other. `/api/health` advertises the server's build; adopting a server
-of the other build is an error that names the stop command for it.
+The state file is the source of truth for the actual URL: the server writes `{ url, port, pid, cwd, webUrl, build,
+instance, stamp, dataDir }` after binding, and the CLI discovers the port from it. The CLI waits until the server is
+healthy, the child exits (the error includes the server-log tail), or the timeout (120s, `RELAY_START_TIMEOUT_MS`)
+elapses. `relay stop` signals the recorded process, `relay status` prints the instance/root/stamp, and `relay web`
+opens the recorded origin. Servers survive the CLI, so the browser stays available.
 
-The state file is the source of truth for the actual URL: the server writes it after binding, and the CLI discovers the
-port from it instead of assuming its own choice. The CLI waits until the server is healthy, the child exits (the error
-includes the server-log tail), or the timeout (120s, `RELAY_START_TIMEOUT_MS`) elapses. The configured port is strict:
-when it is taken by something that is not a healthy Relay server, startup fails with the bind error instead of moving to
-a random port. `relay stop` reads the state file and signals the recorded process; `relay status` prints it. The server
-survives the CLI, so the browser stays available.
+A one-time migration stops the old shared-root dev server recorded in `~/.relay/server-dev.json` when a source command
+starts; the installed binary's existing `~/.relay` state is replaced on its next launch because legacy state lacks the
+instance stamp.
 
 `relay web` builds the bundled SPA, opens the browser at the current (or `--workspace`) directory's workspace route on
 the server origin, and returns unless `--foreground` is passed.

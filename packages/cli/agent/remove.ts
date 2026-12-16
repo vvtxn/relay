@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { isSea } from "node:sea";
 import { font } from "@vvtxn/relay/core/fonts.ts";
-import { homeDir, relayDir } from "@vvtxn/relay/core/paths.ts";
+import { homeDir, relayBaseDir, relayDir } from "@vvtxn/relay/core/paths.ts";
 import { fontInstallDir, type FontEnv } from "./fonts.ts";
 import { stopServerIfRunning } from "./server.ts";
 
@@ -96,7 +96,7 @@ export async function runRemoveCommand(args: string[]): Promise<void> {
 	}
 
 	// Versioned runtime assets are recreated on demand; remove every version.
-	rmSync(join(relayDir(), "runtime"), { recursive: true, force: true });
+	rmSync(join(relayBaseDir(), "runtime"), { recursive: true, force: true });
 
 	const dataDir = relayDir();
 	if (flags.purge) {

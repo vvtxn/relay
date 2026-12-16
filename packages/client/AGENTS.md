@@ -23,7 +23,7 @@ Box payloads (`BoxSummary`, `BoxListResponse`, `CreateBoxRequest`, `BoxResizeReq
 `OpenSessionResponse.box` is optional and additive so older clients keep working.
 
 The single source of truth for the server↔client contract. All types are plain JSON so any runtime can consume them.
-REST payloads cover health (version, build — dev vs. installed), per-user settings
+REST payloads cover health (version, build — dev vs. installed, instance, code stamp), per-user settings
 (`SettingsResponse` carries the default selection plus masked `connections`), model/config info (`ConfigResponse`
 exposes the caller's resolved `provider` and `model`), workspace, sessions CRUD, files, boxes, and subscription OAuth
 (`OAuthStartResponse`, paste completion, connection management). `SendMessageRequest` accepts an optional

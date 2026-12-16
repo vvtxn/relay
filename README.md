@@ -68,8 +68,9 @@ pnpm install
 pnpm relay             # build the web app + CLI, start the server, run the TUI
 ```
 
-`pnpm relay` builds the bundled web app and CLI, starts (or reuses) a background server on `127.0.0.1:7444`, then runs
-the terminal UI. There is no cloud mode or auth configuration.
+`pnpm relay` builds the bundled web app and CLI, starts (or reuses) this checkout's background server (its first start
+prefers `127.0.0.1:7444`; the recorded URL lives in the instance data root), then runs the terminal UI. There is no cloud
+mode or auth configuration.
 
 ### Single executable (manual, Linux x64)
 
@@ -82,8 +83,10 @@ pnpm build:sea
 The executable needs no Node.js installation. It extracts its web/font assets and the Microsandbox runtime to
 `~/.relay/runtime/<version>` on first launch and runs the same fully local server as the CLI.
 
-The terminal's palette preference (`theme`) lives in `~/.relay/config.json`; `RELAY_SERVER_URL` overrides the server
-origin the terminal attaches to. The palette defaults to `auto`: it is derived from the terminal's foreground,
+Each server instance keeps its own data root: the installed executable uses `~/.relay`, and a source checkout uses
+`~/.relay/dev/<checkout-id>`. The terminal's palette preference (`theme`) lives in that root's `config.json`;
+`RELAY_SERVER_URL` overrides the server origin the terminal attaches to. The palette defaults to `auto`: it is derived
+from the terminal's foreground,
 background, and ANSI colors when the terminal answers color queries, and falls back to the built-in dark palette (light
 when `COLORFGBG` reports a light background) otherwise. Set `theme` to `dark` or `light` in the config, or pass
 `relay --theme <auto|dark|light>` for one run (`RELAY_THEME` also works).
@@ -94,8 +97,9 @@ when `COLORFGBG` reports a light background) otherwise. Set `theme` to `dark` or
 
 After `install.sh` (or `pnpm relay` from a checkout), the first `relay` is the whole setup:
 
-- it starts a local server on `127.0.0.1:7433` (source runs use `7444`) and the terminal UI;
-- sessions live in SQLite at `~/.relay/relay.db`;
+- it starts a local server (installed binary prefers `127.0.0.1:7433`; source runs prefer `7444`) and the terminal UI;
+- sessions live in SQLite in the instance root (`~/.relay/relay.db` installed, `~/.relay/dev/<checkout-id>/relay.db` for
+  source runs);
 - every request runs as this machine's single local identity — there is no sign-in;
 - boxes run in Microsandbox VMs on your machine (Linux KVM, Apple Silicon, or Windows WHP).
 
@@ -107,8 +111,9 @@ after the CLI exits, so the browser stays available.
 The installed binary reads `~/.relay/.env.prod`; a source checkout reads the repo's `.env.dev`. Every supported key
 is documented in the server environment reference ([`packages/server/AGENTS.md`](packages/server/AGENTS.md#environment));
 unset keys keep their defaults, and the process environment always wins. Relay needs no cloud configuration: the
-database is always SQLite at `~/.relay/relay.db`, and there are no accounts. Set LLM provider defaults and box settings
-here; credentials themselves (an API key or a subscription sign-in) are entered in the web Settings page.
+database is always local SQLite in the instance root (`~/.relay/relay.db` for the installed binary), and there are no
+accounts. Set LLM provider defaults and box settings here; credentials themselves (an API key or a subscription sign-in)
+are entered in the web Settings page.
 
 ### Environments and databases
 
@@ -116,8 +121,13 @@ Relay selects an env profile with `RELAY_ENV=dev|prod`, defaulting to the build:
 the installed executable is `prod`. Each profile loads `.env.<profile>`; a shared `.env` holds cross-environment
 defaults and is overridden per key. Source runs search the main worktree, the current worktree, then the working
 directory (later wins); the installed binary searches the working directory, then `~/.relay` (the working directory
-wins). Profiles keep separate ports, state files, and logs, so both builds can run side by side. The server's startup
-banner and `relay status` print the active profile.
+wins). Profiles choose configuration only — the server instance separately owns its data root: the installed executable
+keeps `~/.relay`, while each source checkout uses `~/.relay/dev/<checkout-id>` with its own SQLite DB, settings, boxes,
+workspaces, config, server state/log, and port lease. `RELAY_DATA_DIR` overrides the root for every process of an
+instance. A managed dev server whose source code stamp changed is restarted automatically by the next `pnpm relay` (and a
+rebuilt installed binary replaces its old managed server), so edits are visible without changing a port. The server's
+startup banner and `relay status` print the instance, code stamp, and active profile; `/api/health` advertises the same
+identity.
 
 ### Everyday commands
 
@@ -133,10 +143,12 @@ relay remove           # uninstall
 
 From source, use `pnpm relay <command>`.
 
-Dev and prod builds track their servers separately (`~/.relay/server-dev.json` and `~/.relay/server.json`), so `stop`,
-`status`, `web`, `serve`, `workspace`, and `fonts` work for both, and a source run never attaches to or stops the
-installed binary's server. The installed binary listens on `RELAY_PORT` (default `7433`); source runs default to `7444`,
-so both can run side by side. A taken port is a startup error; set `RELAY_PORT` to bind a different one.
+Every checkout has its own dev server instance and data root (`~/.relay/dev/<checkout-hash>`), separate from the
+installed binary's `~/.relay`; `stop`, `status`, `web`, `serve`, and `workspace` operate on the instance for the
+build/checkout you run them from, and a source run never attaches to or stops the installed binary's server. Ports are
+just addresses: the installed binary prefers `7433`, a source instance prefers `7444`, and each instance remembers its
+actual port as a lease so the browser origin stays stable across restarts. If a preferred port is occupied, the CLI picks
+a free loopback port instead of failing; `RELAY_PORT` pins a port for that run.
 
 The terminal and the browser use the same font. The browser loads it automatically; for the terminal run
 `relay fonts install` and select the printed family in your terminal settings. `relay fonts status` reports whether it

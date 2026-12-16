@@ -5,6 +5,7 @@ import { Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { relayEnv } from "@vvtxn/relay/core/env-file.ts";
+import type { ServerState } from "@vvtxn/relay/core/server-state.ts";
 import { type ServerConfig, serverConfigFromEnv } from "./config.ts";
 import { createServices } from "./services.ts";
 import { createAppLayer } from "./router.ts";
@@ -44,13 +45,17 @@ function bindFailure(config: ServerConfig, error: Error): string {
 function writeServerState(config: ServerConfig): void {
 	const path = process.env.RELAY_STATE_FILE;
 	if (!path) return;
-	const state = {
+	const state: ServerState = {
 		url: `http://${config.hostname}:${config.port}`,
 		port: config.port,
 		pid: process.pid,
 		startedAt: new Date().toISOString(),
 		cwd: config.defaultCwd,
 		webUrl: config.publicUrl,
+		build: config.build,
+		instance: config.instance,
+		stamp: config.stamp,
+		dataDir: config.dataDir,
 	};
 	try {
 		mkdirSync(dirname(path), { recursive: true });
@@ -112,7 +117,9 @@ export async function startServer(): Promise<void> {
 	}
 
 	console.log(`Build: ${config.build === "dev" ? "dev (source)" : "prod (installed)"}`);
+	console.log(`Instance: ${config.instance} (${config.stamp})`);
 	console.log(`Environment: ${relayEnv()}`);
+	console.log(`Data: ${config.dataDir}`);
 	console.log(`Workspace: ${config.defaultCwd}`);
 	console.log(`Database: local (${config.database.path})`);
 	if (config.staticDir) console.log(`Serving web app from ${config.staticDir}`);

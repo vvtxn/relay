@@ -2,36 +2,53 @@
  * Supervises the background Relay server shared by the TUI and the browser.
  *
  * `relay` and `relay web` call {@link ensureServer}: they attach to a healthy
- * server (tracked in `~/.relay/server[-dev].json`) or start one detached, so a
- * single backend serves every client. The server binds its configured port,
- * writes its own state file (PID, port, web URL) once listening, and the CLI
- * discovers the actual URL from that file — it never assumes a port before the
- * bind succeeds. Dev (source) and prod (installed executable) state files are
- * separate, so both builds can be stopped/status-checked independently.
+ * server or start one detached, so a single backend serves every client. Each
+ * {@link RelayInstance} (the installed executable, or one source checkout) owns
+ * its own data root, state file, log, port lease, and code stamp. The server
+ * binds its configured port, writes its state once listening, and the CLI
+ * discovers the actual URL from it — ports are addresses, not identities.
  *
- * Porting rules: `RELAY_PORT` (default 7433 for the installed binary, 7444 for
- * source runs) is the only source for the listen port. When the preferred port
- * is taken by something that is not a healthy Relay server of this build,
- * startup fails with the server log so the conflict is fixed rather than
- * hidden.
+ * A managed server with a different code stamp is restarted automatically, so
+ * source edits are visible on the next `pnpm relay`. The CLI picks a free
+ * loopback address when an instance's preferred port is taken and remembers it
+ * as that instance's lease; `RELAY_PORT` remains an explicit one-run override.
  */
 
 import { type ChildProcess } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import {
+	closeSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	readSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer as createNetServer } from "node:net";
+import { dirname, join } from "node:path";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 import { spawnDetached } from "@vvtxn/relay/core/command.ts";
 import type { HealthResponse, SettingsResponse } from "@vvtxn/client/protocol.ts";
 import { relayEnv } from "@vvtxn/relay/core/env-file.ts";
-import { serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
-import { serverLogPath, serverStatePath } from "@vvtxn/relay/core/server-state.ts";
+import {
+	RELAY_SOURCE_ROOT_VAR,
+	relayBaseDir,
+	relayInstance,
+	type RelayInstance,
+	serverBuild,
+	type ServerBuild,
+} from "@vvtxn/relay/core/paths.ts";
+import { serverLogPath, serverPortPath, serverStatePath, type ServerState } from "@vvtxn/relay/core/server-state.ts";
+import { serverStamp } from "@vvtxn/relay/core/server-stamp.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
 import { resolveWorkspacePath } from "./config.ts";
 import { openBrowser } from "./open.ts";
 
 const DEFAULT_PORT = 7433;
-/** Source runs default here so an installed binary can keep {@link DEFAULT_PORT} bound. */
+/** Source runs prefer this for their first instance so an installed binary can keep {@link DEFAULT_PORT}. */
 const DEV_PORT = 7444;
 const HEALTH_TIMEOUT_MS = 1_000;
 /** Cold starts (module compile + schema init) can far exceed the old 10s cap. */
@@ -41,36 +58,29 @@ const API_KEY_TIMEOUT_MS = 10 * 60_000;
 const POLL_INTERVAL_MS = 100;
 /** How long to look for a server another process may be starting after a port conflict. */
 const CONFLICT_GRACE_MS = 3_000;
+/** Retries when a freshly allocated loopback port races with another bind. */
+const MAX_PORT_ATTEMPTS = 4;
 /** Exit code the server uses when its port is taken (`EX_TEMPFAIL` from sysexits). */
 const EXIT_ADDR_IN_USE = 75;
 
-export interface ServerState {
-	url: string;
-	port: number;
-	pid: number;
-	startedAt: string;
-	cwd: string;
-	/** Origin where the browser client is reachable. */
-	webUrl: string;
+export type { ServerState };
+
+function currentInstance(): RelayInstance {
+	return relayInstance();
 }
 
-function statePath(): string {
-	return serverStatePath(serverBuild());
+function statePath(instance: RelayInstance = currentInstance()): string {
+	return serverStatePath(instance);
 }
 
-function logPath(): string {
-	return serverLogPath(serverBuild());
-}
-
-/** User-facing command for an explicit packaging. */
-function relayCommandFor(build: ServerBuild, subcommand?: string): string {
-	const base = build === "prod" ? "relay" : "pnpm relay";
-	return subcommand ? `${base} ${subcommand}` : base;
+function logPath(instance: RelayInstance = currentInstance()): string {
+	return serverLogPath(instance);
 }
 
 /** User-facing command for this packaging. */
 function relayCommand(subcommand?: string): string {
-	return relayCommandFor(serverBuild(), subcommand);
+	const base = serverBuild() === "prod" ? "relay" : "pnpm relay";
+	return subcommand ? `${base} ${subcommand}` : base;
 }
 
 function delay(ms: number): Promise<void> {
@@ -87,6 +97,7 @@ function readStateAt(path: string): ServerState | null {
 		if (typeof parsed.url !== "string" || typeof parsed.port !== "number" || typeof parsed.pid !== "number") {
 			return null;
 		}
+		const build = parsed.build === "dev" || parsed.build === "prod" ? parsed.build : undefined;
 		return {
 			url: parsed.url,
 			port: parsed.port,
@@ -94,6 +105,10 @@ function readStateAt(path: string): ServerState | null {
 			startedAt: typeof parsed.startedAt === "string" ? parsed.startedAt : "",
 			cwd: typeof parsed.cwd === "string" ? parsed.cwd : "",
 			webUrl: typeof parsed.webUrl === "string" ? parsed.webUrl : parsed.url,
+			...(build ? { build } : {}),
+			...(typeof parsed.instance === "string" ? { instance: parsed.instance } : {}),
+			...(typeof parsed.stamp === "string" ? { stamp: parsed.stamp } : {}),
+			...(typeof parsed.dataDir === "string" ? { dataDir: parsed.dataDir } : {}),
 		};
 	} catch {
 		return null;
@@ -116,6 +131,10 @@ interface HealthProbe {
 	ok: boolean;
 	/** Build advertised by the server; absent on servers older than the dev/prod split. */
 	build?: ServerBuild;
+	/** Instance identity advertised by the server; absent on older servers. */
+	instance?: string;
+	/** Code stamp advertised by the server; absent on older servers. */
+	stamp?: string;
 }
 
 /** Parsed `/api/health` payload, or null when the server is unreachable. */
@@ -133,28 +152,76 @@ async function probeHealth(url: string): Promise<HealthProbe> {
 	const health = await fetchHealth(url, HEALTH_TIMEOUT_MS);
 	if (!health || health.status !== "ok") return { ok: false };
 	const build = health.build === "dev" || health.build === "prod" ? health.build : undefined;
-	return { ok: true, ...(build ? { build } : {}) };
+	return {
+		ok: true,
+		...(build ? { build } : {}),
+		...(typeof health.instance === "string" ? { instance: health.instance } : {}),
+		...(typeof health.stamp === "string" ? { stamp: health.stamp } : {}),
+	};
 }
 
 async function isHealthy(url: string): Promise<boolean> {
 	return (await probeHealth(url)).ok;
 }
 
-function foreignBuildError(health: HealthProbe): Error | null {
-	const other = health.build;
-	if (!other || other === serverBuild()) return null;
-	return new Error(
-		`Relay at this URL is the ${other} build, but this is a ${serverBuild()} run. ` +
-			"Dev and prod builds keep separate ports and state files; stop the other server with " +
-			`\`${relayCommandFor(other, "stop")}\` or set RELAY_PORT to choose a port.`,
-	);
+/** True when a health probe names exactly the instance and code stamp this process expects. */
+function healthMatches(health: HealthProbe, instance: RelayInstance, stamp: string): boolean {
+	return health.build === instance.build && health.instance === instance.id && health.stamp === stamp;
 }
 
-/** Port the background server should use: explicit `RELAY_PORT`, else the build's default. */
-function preferredPort(): number {
-	const explicit = Number(process.env.RELAY_PORT);
-	if (Number.isInteger(explicit) && explicit > 0) return explicit;
-	return serverBuild() === "dev" ? DEV_PORT : DEFAULT_PORT;
+/** Explicit `RELAY_PORT` for this run, or null when the instance's lease/default should be used. */
+function explicitPort(): number | null {
+	const raw = process.env.RELAY_PORT?.trim();
+	if (!raw) return null;
+	const parsed = Number(raw);
+	if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 65_535) {
+		throw new Error(`RELAY_PORT must be a positive integer <= 65535 (got "${raw}")`);
+	}
+	return parsed;
+}
+
+function defaultPort(build: ServerBuild): number {
+	return build === "dev" ? DEV_PORT : DEFAULT_PORT;
+}
+
+function readPortLease(instance: RelayInstance): number | null {
+	try {
+		const parsed = JSON.parse(readFileSync(serverPortPath(instance), "utf8")) as { port?: unknown };
+		const port = parsed.port;
+		return typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65_535 ? port : null;
+	} catch {
+		return null;
+	}
+}
+
+function writePortLease(instance: RelayInstance, port: number): void {
+	const path = serverPortPath(instance);
+	try {
+		mkdirSync(instance.root, { recursive: true, mode: 0o700 });
+		mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+		const tmp = `${path}.${process.pid}.tmp`;
+		writeFileSync(tmp, JSON.stringify({ port }, null, "\t") + "\n", { mode: 0o600 });
+		renameSync(tmp, path);
+	} catch {
+		// Best effort: a missing lease just falls back to the build default.
+	}
+}
+
+/** Ask the OS for a currently free loopback port (the server still binds it strictly). */
+function allocateFreePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = createNetServer();
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", () => {
+			const address = server.address();
+			const port = typeof address === "object" && address !== null ? address.port : 0;
+			server.close((error) => {
+				if (error) reject(error);
+				else if (port > 0) resolve(port);
+				else reject(new Error("Could not allocate a free loopback port"));
+			});
+		});
+	});
 }
 
 function startTimeoutMs(): number {
@@ -167,7 +234,7 @@ function loopbackUrl(port: number): string {
 }
 
 /** State for a healthy server the CLI attached to but did not spawn (no PID). */
-function adoptedState(url: string, port: number, cwd: string): ServerState {
+function adoptedState(url: string, port: number, cwd: string, instance: RelayInstance, stamp: string): ServerState {
 	return {
 		url,
 		port,
@@ -175,6 +242,10 @@ function adoptedState(url: string, port: number, cwd: string): ServerState {
 		startedAt: "",
 		cwd,
 		webUrl: url,
+		build: instance.build,
+		instance: instance.id,
+		stamp,
+		dataDir: instance.root,
 	};
 }
 
@@ -186,10 +257,11 @@ function serverArgs(): string[] {
 	return [entry];
 }
 
-function spawnServer(port: number, cwd: string): ChildProcess {
-	const stateFile = statePath();
-	mkdirSync(dirname(stateFile), { recursive: true });
-	mkdirSync(dirname(logPath()), { recursive: true });
+function spawnServer(port: number, cwd: string, instance: RelayInstance): ChildProcess {
+	const stateFile = statePath(instance);
+	mkdirSync(instance.root, { recursive: true, mode: 0o700 });
+	mkdirSync(dirname(stateFile), { recursive: true, mode: 0o700 });
+	mkdirSync(dirname(logPath(instance)), { recursive: true, mode: 0o700 });
 
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(process.env)) {
@@ -198,10 +270,14 @@ function spawnServer(port: number, cwd: string): ChildProcess {
 	env.RELAY_WORKSPACE = cwd;
 	env.RELAY_PORT = String(port);
 	env.RELAY_STATE_FILE = stateFile;
+	// Pin the resolved root/checkout so the server cannot disagree with the CLI
+	// about which instance it is serving.
+	env.RELAY_DATA_DIR = instance.root;
+	if (instance.sourceRoot) env[RELAY_SOURCE_ROOT_VAR] = instance.sourceRoot;
 
 	// A new process group (detached) survives the terminal closing; stdout and
 	// stderr are appended to the shared server log for startup diagnostics.
-	const child = spawnDetached(process.execPath, { args: serverArgs(), env, logFile: logPath() });
+	const child = spawnDetached(process.execPath, { args: serverArgs(), env, logFile: logPath(instance) });
 	child.unref();
 	return child;
 }
@@ -258,7 +334,13 @@ type StartOutcome =
 	| { kind: "timeout"; detail: string };
 
 /** Wait until the spawned server is healthy, exits, or the timeout elapses. */
-async function awaitStart(child: ChildProcess, port: number, cwd: string): Promise<StartOutcome> {
+async function awaitStart(
+	child: ChildProcess,
+	port: number,
+	cwd: string,
+	instance: RelayInstance,
+	stamp: string,
+): Promise<StartOutcome> {
 	const startedAt = Date.now();
 	const deadline = startedAt + startTimeoutMs();
 	const exit: { status: number | null } = { status: null };
@@ -268,9 +350,15 @@ async function awaitStart(child: ChildProcess, port: number, cwd: string): Promi
 	let hintShown = false;
 	while (Date.now() < deadline) {
 		const state = readState();
-		if (state && state.pid > 0 && (await isHealthy(state.url))) return { kind: "started", state };
+		if (state && state.pid > 0) {
+			const health = await probeHealth(state.url);
+			if (health.ok && healthMatches(health, instance, stamp)) return { kind: "started", state };
+		}
 		const url = loopbackUrl(port);
-		if (await isHealthy(url)) return { kind: "started", state: adoptedState(url, port, cwd) };
+		const health = await probeHealth(url);
+		if (health.ok && healthMatches(health, instance, stamp)) {
+			return { kind: "started", state: adoptedState(url, port, cwd, instance, stamp) };
+		}
 		if (exit.status !== null) {
 			if (exit.status === EXIT_ADDR_IN_USE) return { kind: "addr-in-use" };
 			return { kind: "exited", detail: `the server exited (code ${exit.status})` };
@@ -291,25 +379,70 @@ async function awaitStart(child: ChildProcess, port: number, cwd: string): Promi
 }
 
 /** After a port conflict, give a server another process is starting a moment to appear. */
-async function waitForRunningServer(preferred: number, cwd: string): Promise<ServerState | null> {
+async function waitForRunningServer(
+	port: number,
+	cwd: string,
+	instance: RelayInstance,
+	stamp: string,
+): Promise<ServerState | null> {
 	const deadline = Date.now() + CONFLICT_GRACE_MS;
 	while (Date.now() < deadline) {
 		const state = readState();
-		if (state && state.pid > 0 && (await isHealthy(state.url))) return state;
-		const url = loopbackUrl(preferred);
+		if (state && state.pid > 0) {
+			const health = await probeHealth(state.url);
+			if (health.ok && healthMatches(health, instance, stamp)) return state;
+		}
+		const url = loopbackUrl(port);
 		const health = await probeHealth(url);
-		if (health.ok) {
-			const foreignBuild = foreignBuildError(health);
-			if (foreignBuild) throw foreignBuild;
-			return adoptedState(url, preferred, cwd);
+		if (health.ok && healthMatches(health, instance, stamp)) {
+			return adoptedState(url, port, cwd, instance, stamp);
 		}
 		await delay(150);
 	}
 	return null;
 }
 
+/** Signal a recorded managed server and wait for its listener to go away. */
+async function terminateRecorded(state: ServerState): Promise<void> {
+	if (state.pid > 0) {
+		try {
+			process.kill(state.pid, "SIGTERM");
+		} catch {
+			// Already gone.
+		}
+	}
+	const deadline = Date.now() + STOP_TIMEOUT_MS;
+	while (Date.now() < deadline && (await isHealthy(state.url))) await delay(100);
+}
+
+let legacyDevChecked = false;
+
+/**
+ * One-time migration from the pre-instance layout, where a dev server shared
+ * `~/.relay/server-dev.json` with the installed binary's data root.
+ */
+async function stopLegacyDevServer(instance: RelayInstance): Promise<void> {
+	if (instance.build !== "dev" || legacyDevChecked) return;
+	legacyDevChecked = true;
+	const legacyPath = join(relayBaseDir(), "server-dev.json");
+	const legacy = readStateAt(legacyPath);
+	if (!legacy) return;
+	const health = await probeHealth(legacy.url);
+	if (health.ok) {
+		if (legacy.pid <= 0) {
+			throw new Error(
+				`A previous dev Relay server is still running at ${legacy.url}. ` +
+					`Stop it, then run \`${relayCommand()}\` again.`,
+			);
+		}
+		console.log(`Stopping the previous dev server at ${legacy.url} (state moved to ${instance.root}).`);
+		await terminateRecorded(legacy);
+	}
+	clearStateAt(legacyPath);
+}
+
 /** State for an explicitly attached server (no PID; the CLI never manages it). */
-function attachState(url: string, cwd: string): ServerState {
+function attachState(url: string, cwd: string, health: HealthProbe): ServerState {
 	let port = 0;
 	try {
 		const parsed = new URL(url);
@@ -317,55 +450,137 @@ function attachState(url: string, cwd: string): ServerState {
 	} catch {
 		// A malformed URL was already rejected by the health probe.
 	}
-	return { url, port, pid: 0, startedAt: "", cwd, webUrl: url };
+	return {
+		url,
+		port,
+		pid: 0,
+		startedAt: "",
+		cwd,
+		webUrl: url,
+		...(health.build ? { build: health.build } : {}),
+		...(health.instance ? { instance: health.instance } : {}),
+		...(health.stamp ? { stamp: health.stamp } : {}),
+	};
+}
+
+function describeInstance(instance: RelayInstance): string {
+	return instance.build === "dev" ? `dev instance ${instance.id}` : "installed (prod) server";
 }
 
 /**
  * Resolve a usable server. An explicit `RELAY_SERVER_URL` is attached to, never
- * managed. Otherwise a healthy background server is reused (from the state file
- * or discovered on the preferred port), or a new one is started detached with
- * `cwd` as its workspace.
+ * managed. Otherwise a healthy server of this instance with the current code
+ * stamp is reused; a managed server running stale code is restarted; a healthy
+ * server on the preferred address is adopted only when its identity and stamp
+ * match (e.g. a foreground `relay serve`). Fresh instances bind a free loopback
+ * port and remember it as their lease.
  */
 export async function ensureServer(options: { cwd: string }): Promise<ServerState> {
-	const explicit = process.env.RELAY_SERVER_URL;
-	if (explicit) {
-		const url = explicit.replace(/\/+$/, "");
+	const instance = currentInstance();
+	const stamp = serverStamp(instance);
+	const explicitUrl = process.env.RELAY_SERVER_URL;
+	if (explicitUrl) {
+		const url = explicitUrl.replace(/\/+$/, "");
 		const health = await probeHealth(url);
 		if (!health.ok) throw new Error(`Cannot reach the Relay server at ${url}.`);
-		return attachState(url, options.cwd);
+		return attachState(url, options.cwd, health);
 	}
+
+	await stopLegacyDevServer(instance);
 
 	const existing = readState();
-	if (existing && (await isHealthy(existing.url))) return existing;
-	if (existing) clearState();
+	if (existing) {
+		const health = await probeHealth(existing.url);
+		if (health.ok) {
+			if (existing.instance && existing.instance !== instance.id) {
+				throw new Error(
+					`The Relay state in ${instance.root} belongs to instance ${existing.instance}, not ${instance.id}. ` +
+						"Use a separate RELAY_DATA_DIR for each instance.",
+				);
+			}
+			if (healthMatches(health, instance, stamp)) return existing;
+			if (existing.pid > 0) {
+				console.log(
+					`Restarting Relay ${instance.build} server: code changed (${health.stamp ?? "legacy"} → ${stamp}).`,
+				);
+				await terminateRecorded(existing);
+				clearState();
+			} else {
+				// A persisted adopted state should not exist; drop it and re-evaluate the port.
+				clearState();
+			}
+		} else {
+			clearState();
+		}
+	}
 
-	// Adopt a healthy server on the preferred port even without a state file —
-	// for example a foreground `relay serve` started outside the supervisor. The
-	// other build (dev vs. installed) is a conflict, not a fallback.
-	const preferred = preferredPort();
-	const preferredUrl = loopbackUrl(preferred);
+	const requestedPort = explicitPort();
+	const leased = readPortLease(instance);
+	let target = requestedPort ?? leased ?? defaultPort(instance.build);
+
+	// Adopt a healthy foreground `relay serve` on the preferred address when it
+	// is this exact instance/stamp; otherwise pick another address (or report a
+	// conflict when RELAY_PORT pinned the port).
+	const preferredUrl = loopbackUrl(target);
 	const preferredHealth = await probeHealth(preferredUrl);
 	if (preferredHealth.ok) {
-		const foreignBuild = foreignBuildError(preferredHealth);
-		if (foreignBuild) throw foreignBuild;
-		return adoptedState(preferredUrl, preferred, options.cwd);
+		if (healthMatches(preferredHealth, instance, stamp)) {
+			if (requestedPort === null) writePortLease(instance, target);
+			return adoptedState(preferredUrl, target, options.cwd, instance, stamp);
+		}
+		if (preferredHealth.build === instance.build && preferredHealth.instance === instance.id) {
+			throw new Error(
+				`A Relay ${instance.build} server for this instance is already running at ${preferredUrl} with stale code ` +
+					`(${preferredHealth.stamp ?? "legacy"} → ${stamp}). Restart that server, then run \`${relayCommand()}\` again.`,
+			);
+		}
+		if (requestedPort !== null) {
+			throw new Error(
+				`Relay at ${preferredUrl} is ${preferredHealth.instance ?? "another Relay server"}, not this ${describeInstance(instance)}. ` +
+					"Choose another RELAY_PORT or stop it.",
+			);
+		}
+		target = 0;
 	}
 
-	const outcome = await awaitStart(spawnServer(preferred, options.cwd), preferred, options.cwd);
-	if (outcome.kind === "started") return outcome.state;
-	if (outcome.kind === "exited") throw startupFailure(outcome.detail);
-	if (outcome.kind === "timeout") {
-		throw startupFailure(`${outcome.detail} (it may still be starting; run \`${relayCommand()}\` again to attach)`);
-	}
+	let attempts = 0;
+	while (true) {
+		if (target === 0) target = await allocateFreePort();
+		const outcome = await awaitStart(
+			spawnServer(target, options.cwd, instance),
+			target,
+			options.cwd,
+			instance,
+			stamp,
+		);
+		if (outcome.kind === "started") {
+			if (requestedPort === null) writePortLease(instance, outcome.state.port);
+			return outcome.state;
+		}
+		if (outcome.kind === "exited") throw startupFailure(outcome.detail);
+		if (outcome.kind === "timeout") {
+			throw startupFailure(
+				`${outcome.detail} (it may still be starting; run \`${relayCommand()}\` again to attach)`,
+			);
+		}
 
-	// The port was taken from under us: another CLI may be bringing the same
-	// mode up on it right now. Adopt it if so; otherwise surface the bind error.
-	const winner = await waitForRunningServer(preferred, options.cwd);
-	if (winner) return winner;
-	throw startupFailure(
-		`port ${preferred} is already in use and is not answering as a Relay server. ` +
-			`Stop the process holding it, or set RELAY_PORT to a different port.`,
-	);
+		// The address was taken from under us: another CLI may be bringing this
+		// same instance up on it right now. Adopt it if so; otherwise move on.
+		const winner = await waitForRunningServer(target, options.cwd, instance, stamp);
+		if (winner) {
+			if (requestedPort === null) writePortLease(instance, winner.port);
+			return winner;
+		}
+		if (requestedPort !== null || attempts >= MAX_PORT_ATTEMPTS) {
+			const detail =
+				requestedPort !== null
+					? `port ${requestedPort} is already in use and is not answering as this Relay instance. Stop the process holding it or unset RELAY_PORT.`
+					: `could not find a free loopback port after ${MAX_PORT_ATTEMPTS + 1} attempts.`;
+			throw startupFailure(detail);
+		}
+		attempts += 1;
+		target = 0;
+	}
 }
 
 export type ApiKeyStatus =
@@ -440,6 +655,7 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 }
 
 /** Stop the background server recorded in the state file. */ export async function stopServer(): Promise<void> {
+	await stopLegacyDevServer(currentInstance());
 	const state = readState();
 	if (!state) {
 		console.log("No background Relay server.");
@@ -467,40 +683,36 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 }
 
 /**
- * Stop the recorded background server for this build without failing when none
- * runs. Used by `remove`, which tears down the server this executable manages
- * before deleting itself.
+ * Stop the recorded background server for this instance without failing when
+ * none runs. Used by `remove`, which tears down the server this executable
+ * manages before deleting itself.
  */
 export async function stopServerIfRunning(): Promise<boolean> {
-	const path = serverStatePath(serverBuild());
+	const path = serverStatePath(currentInstance());
 	const state = readStateAt(path);
 	if (!state) return false;
 	if (!(await isHealthy(state.url))) {
 		clearStateAt(path);
 		return false;
 	}
-	if (state.pid > 0) {
-		try {
-			process.kill(state.pid, "SIGTERM");
-		} catch {
-			// Already gone; clearing the state below is enough.
-		}
-		const deadline = Date.now() + STOP_TIMEOUT_MS;
-		while (Date.now() < deadline && (await isHealthy(state.url))) await delay(100);
-	}
+	if (state.pid > 0) await terminateRecorded(state);
 	clearStateAt(path);
 	return true;
 }
 
 /** Print the background server's status. */
 export async function printStatus(): Promise<void> {
+	const instance = currentInstance();
 	const state = readState();
 	if (!state) {
-		console.log("No background Relay server.");
+		console.log(`No background Relay server for ${describeInstance(instance)}.`);
 		return;
 	}
 	const alive = await isHealthy(state.url);
-	console.log(`Build:     ${serverBuild() === "dev" ? "dev (source)" : "prod (installed)"}`);
+	console.log(`Build:     ${instance.build === "dev" ? "dev (source)" : "prod (installed)"}`);
+	console.log(`Instance:  ${state.instance ?? instance.id}`);
+	console.log(`Data:      ${state.dataDir ?? instance.root}`);
+	console.log(`Stamp:     ${state.stamp ?? "legacy"}`);
 	console.log(`Env:       ${relayEnv()}`);
 	console.log(`Server:    ${state.url} (${alive ? "running" : "not responding"})`);
 	console.log(`Workspace: ${state.cwd}`);

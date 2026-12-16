@@ -99,6 +99,8 @@ function health(services: ServerServices): HttpServerResponse.HttpServerResponse
 		status: "ok",
 		version: VERSION,
 		build: services.config.build,
+		instance: services.config.instance,
+		stamp: services.config.stamp,
 	} satisfies HealthResponse);
 }
 
