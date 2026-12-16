@@ -75,7 +75,11 @@ export class RelayClient {
 
 	constructor(options: RelayClientOptions) {
 		this.baseUrl = options.baseUrl.replace(/\/+$/, "");
-		this.doFetch = options.fetch ?? fetch;
+		// Call fetch with the global receiver. Native browser fetch brand-checks
+		// its receiver, so invoking a stored reference as `this.doFetch(...)` would
+		// throw "Illegal invocation" instead of issuing the request.
+		const fetchImpl = options.fetch ?? globalThis.fetch;
+		this.doFetch = fetchImpl.bind(globalThis);
 	}
 
 	async health(): Promise<HealthResponse> {
