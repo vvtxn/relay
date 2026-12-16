@@ -65,18 +65,6 @@ const EXIT_ADDR_IN_USE = 75;
 
 export type { ServerState };
 
-function currentInstance(): RelayInstance {
-	return relayInstance();
-}
-
-function statePath(instance: RelayInstance = currentInstance()): string {
-	return serverStatePath(instance);
-}
-
-function logPath(instance: RelayInstance = currentInstance()): string {
-	return serverLogPath(instance);
-}
-
 /** User-facing command for this packaging. */
 function relayCommand(subcommand?: string): string {
 	const base = serverBuild() === "prod" ? "relay" : "pnpm relay";
@@ -88,7 +76,7 @@ function delay(ms: number): Promise<void> {
 }
 
 export function readState(): ServerState | null {
-	return readStateAt(statePath());
+	return readStateAt(serverStatePath());
 }
 
 function readStateAt(path: string): ServerState | null {
@@ -116,7 +104,7 @@ function readStateAt(path: string): ServerState | null {
 }
 
 function clearState(): void {
-	clearStateAt(statePath());
+	clearStateAt(serverStatePath());
 }
 
 function clearStateAt(path: string): void {
@@ -258,10 +246,11 @@ function serverArgs(): string[] {
 }
 
 function spawnServer(port: number, cwd: string, instance: RelayInstance): ChildProcess {
-	const stateFile = statePath(instance);
+	const stateFile = serverStatePath(instance);
+	const logFile = serverLogPath(instance);
 	mkdirSync(instance.root, { recursive: true, mode: 0o700 });
 	mkdirSync(dirname(stateFile), { recursive: true, mode: 0o700 });
-	mkdirSync(dirname(logPath(instance)), { recursive: true, mode: 0o700 });
+	mkdirSync(dirname(logFile), { recursive: true, mode: 0o700 });
 
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(process.env)) {
@@ -277,7 +266,7 @@ function spawnServer(port: number, cwd: string, instance: RelayInstance): ChildP
 
 	// A new process group (detached) survives the terminal closing; stdout and
 	// stderr are appended to the shared server log for startup diagnostics.
-	const child = spawnDetached(process.execPath, { args: serverArgs(), env, logFile: logPath(instance) });
+	const child = spawnDetached(process.execPath, { args: serverArgs(), env, logFile });
 	child.unref();
 	return child;
 }
@@ -285,7 +274,7 @@ function spawnServer(port: number, cwd: string, instance: RelayInstance): ChildP
 /** Last lines of the background server log, for startup failure messages. */
 function readLogTail(maxLines = 15, maxBytes = 32 * 1024): string {
 	try {
-		const path = logPath();
+		const path = serverLogPath();
 		const size = statSync(path).size;
 		const start = Math.max(0, size - maxBytes);
 		const file = openSync(path, "r");
@@ -319,7 +308,7 @@ function startupFailure(detail: string): Error {
 	const parts = [`Relay server failed to start: ${detail}`];
 	const tail = readLogTail();
 	if (tail) parts.push("", "Last server log lines:", tail);
-	parts.push("", `Full log: ${logPath()}`);
+	parts.push("", `Full log: ${serverLogPath()}`);
 	return new Error(parts.join("\n"));
 }
 
@@ -332,6 +321,26 @@ type StartOutcome =
 	| { kind: "exited"; detail: string }
 	/** The timeout elapsed while the server was still starting. */
 	| { kind: "timeout"; detail: string };
+
+/** A healthy state-file server or matching foreground server on `port`. */
+async function matchingServer(
+	port: number,
+	cwd: string,
+	instance: RelayInstance,
+	stamp: string,
+): Promise<ServerState | null> {
+	const state = readState();
+	if (state && state.pid > 0) {
+		const health = await probeHealth(state.url);
+		if (health.ok && healthMatches(health, instance, stamp)) return state;
+	}
+	const url = loopbackUrl(port);
+	const health = await probeHealth(url);
+	if (health.ok && healthMatches(health, instance, stamp)) {
+		return adoptedState(url, port, cwd, instance, stamp);
+	}
+	return null;
+}
 
 /** Wait until the spawned server is healthy, exits, or the timeout elapses. */
 async function awaitStart(
@@ -349,16 +358,8 @@ async function awaitStart(
 	});
 	let hintShown = false;
 	while (Date.now() < deadline) {
-		const state = readState();
-		if (state && state.pid > 0) {
-			const health = await probeHealth(state.url);
-			if (health.ok && healthMatches(health, instance, stamp)) return { kind: "started", state };
-		}
-		const url = loopbackUrl(port);
-		const health = await probeHealth(url);
-		if (health.ok && healthMatches(health, instance, stamp)) {
-			return { kind: "started", state: adoptedState(url, port, cwd, instance, stamp) };
-		}
+		const server = await matchingServer(port, cwd, instance, stamp);
+		if (server) return { kind: "started", state: server };
 		if (exit.status !== null) {
 			if (exit.status === EXIT_ADDR_IN_USE) return { kind: "addr-in-use" };
 			return { kind: "exited", detail: `the server exited (code ${exit.status})` };
@@ -387,16 +388,8 @@ async function waitForRunningServer(
 ): Promise<ServerState | null> {
 	const deadline = Date.now() + CONFLICT_GRACE_MS;
 	while (Date.now() < deadline) {
-		const state = readState();
-		if (state && state.pid > 0) {
-			const health = await probeHealth(state.url);
-			if (health.ok && healthMatches(health, instance, stamp)) return state;
-		}
-		const url = loopbackUrl(port);
-		const health = await probeHealth(url);
-		if (health.ok && healthMatches(health, instance, stamp)) {
-			return adoptedState(url, port, cwd, instance, stamp);
-		}
+		const server = await matchingServer(port, cwd, instance, stamp);
+		if (server) return server;
 		await delay(150);
 	}
 	return null;
@@ -476,7 +469,7 @@ function describeInstance(instance: RelayInstance): string {
  * port and remember it as their lease.
  */
 export async function ensureServer(options: { cwd: string }): Promise<ServerState> {
-	const instance = currentInstance();
+	const instance = relayInstance();
 	const stamp = serverStamp(instance);
 	const explicitUrl = process.env.RELAY_SERVER_URL;
 	if (explicitUrl) {
@@ -624,7 +617,7 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 	if (status.status === "unreachable") {
 		throw new Error(
 			`Cannot reach the Relay server at ${state.url} (${status.detail}). ` +
-				`Check ${logPath()}, then run \`${relayCommand("stop")}\` and \`${relayCommand()}\` again.`,
+				`Check ${serverLogPath()}, then run \`${relayCommand("stop")}\` and \`${relayCommand()}\` again.`,
 		);
 	}
 
@@ -655,7 +648,7 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 }
 
 /** Stop the background server recorded in the state file. */ export async function stopServer(): Promise<void> {
-	await stopLegacyDevServer(currentInstance());
+	await stopLegacyDevServer(relayInstance());
 	const state = readState();
 	if (!state) {
 		console.log("No background Relay server.");
@@ -688,7 +681,7 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
  * manages before deleting itself.
  */
 export async function stopServerIfRunning(): Promise<boolean> {
-	const path = serverStatePath(currentInstance());
+	const path = serverStatePath();
 	const state = readStateAt(path);
 	if (!state) return false;
 	if (!(await isHealthy(state.url))) {
@@ -702,7 +695,7 @@ export async function stopServerIfRunning(): Promise<boolean> {
 
 /** Print the background server's status. */
 export async function printStatus(): Promise<void> {
-	const instance = currentInstance();
+	const instance = relayInstance();
 	const state = readState();
 	if (!state) {
 		console.log(`No background Relay server for ${describeInstance(instance)}.`);

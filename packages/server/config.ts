@@ -1,9 +1,9 @@
 /** Server configuration — read once from the environment at startup. */
 
 import { execFileSync } from "node:child_process";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { ProviderKind } from "@vvtxn/relay/api/types.ts";
-import { homeDir, relayInstance, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
+import { expandHomePath, relayInstance, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { serverStamp } from "@vvtxn/relay/core/server-stamp.ts";
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
 import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
@@ -83,15 +83,6 @@ function envValue(env: Record<string, string | undefined>, key: string): string 
 	return value ? value : undefined;
 }
 
-/** Resolve a path, expanding a leading `~` when the home directory is known. */
-function expandHomePath(value: string): string {
-	if (value === "~" || value.startsWith("~/")) {
-		const home = homeDir();
-		if (home) return resolve(home, value.slice(2));
-	}
-	return resolve(value);
-}
-
 /** Parse a positive integer env var, throwing on malformed values. */
 function positiveInt(value: string | undefined, fallback: number, name: string, max: number): number {
 	if (value === undefined || value === "") return fallback;
@@ -166,9 +157,12 @@ function hostGitHubToken(host: string): string | undefined {
 }
 
 function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: string, root: string): BoxManagerConfig {
-	const dataDir = expandHomePath(envValue(env, "RELAY_BOX_DATA_DIR") ?? join(root, "boxes"));
-	const cacheDir = expandHomePath(envValue(env, "RELAY_BOX_CACHE_DIR") ?? join(root, "box-cache"));
-	const workspaceRoot = expandHomePath(envValue(env, "RELAY_SESSION_WORKSPACE_ROOT") ?? join(root, "workspaces"));
+	const dataDir = expandHomePath(envValue(env, "RELAY_BOX_DATA_DIR") ?? join(root, "boxes"), env);
+	const cacheDir = expandHomePath(envValue(env, "RELAY_BOX_CACHE_DIR") ?? join(root, "box-cache"), env);
+	const workspaceRoot = expandHomePath(
+		envValue(env, "RELAY_SESSION_WORKSPACE_ROOT") ?? join(root, "workspaces"),
+		env,
+	);
 	// `small` is the default ceiling so every selectable profile fits the
 	// default memory budget. Raise both to enable `medium`.
 	const maxProfile = boxProfileEnv(env.RELAY_BOX_MAX_PROFILE, "small", "RELAY_BOX_MAX_PROFILE");
@@ -257,7 +251,7 @@ function parseProvider(env: Record<string, string | undefined>): ProviderKind {
 
 function resolveDatabase(env: Record<string, string | undefined>, dataDir: string): DatabaseBackend {
 	const rawPath = envValue(env, "RELAY_DB_PATH") ?? join(dataDir, "relay.db");
-	return { path: rawPath === ":memory:" ? rawPath : expandHomePath(rawPath) };
+	return { path: rawPath === ":memory:" ? rawPath : expandHomePath(rawPath, env) };
 }
 
 export function serverConfigFromEnv(env: Record<string, string | undefined> = { ...process.env }): ServerConfig {

@@ -22,6 +22,15 @@ const DEV_PACKAGES = ["packages/server", "packages/client", "packages/relay", "p
 const DEV_FILES = ["package.json", "pnpm-lock.yaml"];
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".json"]);
 
+function digest(...parts: string[]): string {
+	const hash = createHash("sha256");
+	for (const part of parts) {
+		hash.update(part);
+		hash.update("\0");
+	}
+	return hash.digest("hex").slice(0, 12);
+}
+
 function collectFiles(root: string, dir: string, files: string[]): void {
 	const path = join(root, dir);
 	if (!existsSync(path)) return;
@@ -65,8 +74,8 @@ export function serverStamp(instance: RelayInstance = relayInstance()): string {
 		} catch {
 			// Keep a deterministic version-only stamp if the executable cannot be stat'd.
 		}
-		return createHash("sha256").update(`${VERSION}\0${binary}`).digest("hex").slice(0, 12);
+		return digest(VERSION, binary);
 	}
-	if (!instance.sourceRoot) return createHash("sha256").update(`${VERSION}\0dev`).digest("hex").slice(0, 12);
+	if (!instance.sourceRoot) return digest(VERSION, "dev");
 	return devStamp(instance.sourceRoot);
 }

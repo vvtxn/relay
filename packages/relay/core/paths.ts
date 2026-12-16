@@ -48,7 +48,8 @@ export function serverBuild(): ServerBuild {
 	return isSea() ? "prod" : "dev";
 }
 
-function expandHomePath(value: string, env: Record<string, string | undefined>): string {
+/** Resolve a path, expanding a leading `~` when the home directory is known. */
+export function expandHomePath(value: string, env: Record<string, string | undefined> = process.env): string {
 	const home = homeDir(env);
 	if (value === "~" || value.startsWith("~/")) return resolve(home ?? ".", value.slice(2));
 	return resolve(value);
