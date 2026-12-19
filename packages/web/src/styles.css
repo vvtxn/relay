@@ -857,12 +857,10 @@ body {
 }
 
 .welcome {
+	width: 100%;
 	margin: auto;
-	text-align: center;
 	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	color: var(--relay-text-dim, #808080);
+	justify-content: center;
 }
 
 .relay-orb {
@@ -902,11 +900,8 @@ body {
 	display: flex;
 	justify-content: center;
 	gap: 0.75rem;
+	color: var(--relay-text-faint, #606060);
 	font-size: 0.78rem;
-}
-
-.welcome-hints code {
-	color: var(--relay-code-inline, #b8b8b8);
 }
 
 /* Prose rows share width and separation; roles are told apart by surface and
@@ -3571,6 +3566,44 @@ body {
 
 	.landing-step {
 		text-align: left;
+	}
+}
+
+/* Landing inside a pane or a fresh thread: narrower art, left-aligned steps,
+ * and the wrapper hands it the full height to center in. */
+.landing.compact {
+	gap: clamp(0.85rem, 2vw, 1.5rem);
+	padding: clamp(1rem, 2.5vw, 1.6rem);
+	/* The pane body is a flex column: `margin: auto` centers it in the space. */
+	margin: auto;
+	width: min(640px, 100%);
+}
+
+.landing.compact .landing-art {
+	width: clamp(120px, 20vw, 156px);
+}
+
+.landing.compact .landing-title {
+	font-size: 0.95rem;
+}
+
+.landing.compact .landing-steps {
+	margin-top: 0.2rem;
+	gap: 0.45rem;
+}
+
+.landing-action {
+	margin-top: 0.35rem;
+	align-self: flex-start;
+}
+
+.welcome .landing {
+	width: min(620px, 100%);
+}
+
+@media (max-width: 640px) {
+	.landing-action {
+		align-self: center;
 	}
 }
 

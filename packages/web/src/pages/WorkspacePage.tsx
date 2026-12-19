@@ -8,6 +8,7 @@ import { startChat } from "#/api/open-chat.ts";
 import { addWorkspace } from "#/api/workspaces.ts";
 import { AppShell } from "#/components/AppShell.tsx";
 import { BootError, BootScreen } from "#/components/BootScreen.tsx";
+import { ThreadLanding } from "#/components/ThreadLanding.tsx";
 import { formatExactTime, formatRelativeTime, runPhaseLabel, threadPreview } from "#/state/format.ts";
 import { displayPath, rememberWorkspace, setHomeDir, workspaceName } from "#/state/workspace.ts";
 
@@ -208,7 +209,37 @@ export function WorkspacePage() {
 									{(list) => (
 										<Show
 											when={list().length > 0}
-											fallback={<p class="pane-empty">No threads here yet.</p>}
+											fallback={
+												<ThreadLanding
+													compact
+													title="No threads here yet"
+													subtitle={
+														missing(entry())
+															? "This folder went away, so new threads are disabled for it."
+															: `Start a thread in ${cwd() ? workspaceName(cwd()!) : "this workspace"} — Relay works inside this folder.`
+													}
+													steps={[
+														{
+															title: "Open a thread",
+															copy: "Send a first message and it appears in the sidebar.",
+														},
+														{
+															title: "Mention files with @",
+															copy: "Point the agent at the exact files it should read.",
+														},
+													]}
+													action={
+														<button
+															type="button"
+															class="btn primary landing-action"
+															disabled={!entry() || missing(entry()) || create.isPending}
+															onClick={() => create.mutate()}
+														>
+															{create.isPending ? "Creating…" : "New chat"}
+														</button>
+													}
+												/>
+											}
 										>
 											<Show
 												when={filtered().length > 0}

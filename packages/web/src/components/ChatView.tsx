@@ -3,7 +3,7 @@ import { viewMessages } from "@vvtxn/client/session-state.ts";
 import { bundleTranscript, type TranscriptBlock } from "@vvtxn/relay/core/transcript.ts";
 import { streamState } from "#/state/session.ts";
 import { MessageView } from "./MessageView.tsx";
-import { RelayAnimation } from "./RelayAnimation.tsx";
+import { ThreadLanding } from "./ThreadLanding.tsx";
 import { ToolBundle } from "./ToolBundle.tsx";
 
 const NEAR_BOTTOM_PX = 64;
@@ -46,19 +46,34 @@ export function ChatView(props: { sessionId: string; model: string; version: str
 					when={blocks().length > 0}
 					fallback={
 						<div class="welcome">
-							<RelayAnimation />
-							<div class="welcome-mark">RELAY</div>
-							<div class="welcome-meta">
-								<span>v{props.version}</span>
-								<span>
-									{streamState().model?.label ??
-										streamState().model?.model.split("/").pop() ??
-										props.model.split("/").pop()}
-								</span>
-							</div>
-							<div class="welcome-hints">
-								Send a message, type <code>@</code> to mention files, and press Stop to cancel a run.
-							</div>
+							<ThreadLanding
+								title="New thread"
+								subtitle="Describe a task below to start. Relay reads and edits inside this workspace and shows every step as it happens."
+								meta={
+									<div class="welcome-meta">
+										<span>v{props.version}</span>
+										<span>
+											{streamState().model?.label ??
+												streamState().model?.model.split("/").pop() ??
+												props.model.split("/").pop()}
+										</span>
+									</div>
+								}
+								steps={[
+									{
+										title: "Send a message",
+										copy: "One sentence is enough — Relay asks if it needs more detail.",
+									},
+									{
+										title: "Mention files with @",
+										copy: "Point the agent at the exact files it should read first.",
+									},
+									{
+										title: "Press Stop to cancel",
+										copy: "A running answer can be interrupted at any point.",
+									},
+								]}
+							/>
 						</div>
 					}
 				>
