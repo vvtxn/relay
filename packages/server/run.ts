@@ -1,11 +1,11 @@
 import { Cause, Effect, Exit, Fiber, Queue, Ref, Stream } from "effect";
 import { join } from "node:path";
-import type { BoxManager, BoxSettings } from "@vvtxn/box/types.ts";
-import type { WorkspaceManager } from "@vvtxn/box/workspaces.ts";
-import { DisabledBoxManager } from "@vvtxn/box/manager.ts";
-import { resolveProjectBoxSettings } from "@vvtxn/box/config.ts";
-import { isPreparedBoxImage } from "@vvtxn/box/images.ts";
-import { clampBoxSettings, profileForSettings } from "@vvtxn/box/profiles.ts";
+import { resourcePresetFor, type SandboxDefinition } from "@vvtxn/sandbox";
+import type { SandboxManager } from "@vvtxn/sandbox/types.ts";
+import { DisabledSandboxManager } from "@vvtxn/sandbox/manager.ts";
+import type { WorkspaceManager } from "./workspaces/workspaces.ts";
+import { projectWorkspaceRoot } from "./workspaces/workspaces.ts";
+import { resolveProjectBox } from "./box-config.ts";
 import {
 	createDelegateTool,
 	createSkillTool,
@@ -106,7 +106,7 @@ interface SessionRecord {
 export class RunManager {
 	private readonly config: ServerConfig;
 	private readonly llmFor: (ownerId: string, override: LlmModelSelection | null) => Effect.Effect<RunLlm, StoreError>;
-	private readonly boxes: BoxManager;
+	private readonly boxes: SandboxManager;
 	private readonly workspaces: WorkspaceManager;
 	private readonly usageRecorder:
 		| ((ownerId: string, preset: string, model: string, delta: UsageDelta) => Effect.Effect<void, StoreError>)
@@ -117,7 +117,7 @@ export class RunManager {
 	constructor(options: {
 		config: ServerConfig;
 		llmFor: (ownerId: string, override: LlmModelSelection | null) => Effect.Effect<RunLlm, StoreError>;
-		boxes?: BoxManager;
+		boxes?: SandboxManager;
 		workspaces: WorkspaceManager;
 		/** Adds a model call's tokens to the owner's usage totals; omitted disables recording. */
 		recordUsage?: (
@@ -129,7 +129,7 @@ export class RunManager {
 	}) {
 		this.config = options.config;
 		this.llmFor = options.llmFor;
-		this.boxes = options.boxes ?? new DisabledBoxManager();
+		this.boxes = options.boxes ?? new DisabledSandboxManager();
 		this.workspaces = options.workspaces;
 		this.usageRecorder = options.recordUsage;
 	}
@@ -476,8 +476,7 @@ export class RunManager {
 			const ownerId = session.ownerId ?? "";
 			let cwd: string;
 			let projectRoot: string;
-			let boxSettings: BoxSettings | null = null;
-			let boxImage: string | null = null;
+			let boxDefinition: SandboxDefinition | null = null;
 			let sandbox: SandboxProvider | null = null;
 
 			if (boxes.enabled) {
@@ -485,16 +484,13 @@ export class RunManager {
 				if (!project.ok) {
 					return yield* Effect.fail(new Error(`Workspace "${storedCwd}" is not usable: ${project.message}`));
 				}
-				const settings = yield* attempt(() => resolveProjectBoxSettings(project.path, config.box.defaults));
-				const image = settings.image === "auto" ? yield* boxes.resolveImage() : settings.image;
-				const runSettings = clampBoxSettings({ ...settings, image }, config.box.maxProfile);
-				boxSettings = runSettings;
-				boxImage = image;
+				const resolved = yield* attempt(() => resolveProjectBox(project.path, config.box.defaults));
+				boxDefinition = resolved.definition;
 				const workspace = yield* workspaces.ensure({
 					sessionId,
 					ownerId,
 					projectCwd: project.path,
-					exclude: settings.exclude,
+					exclude: resolved.exclude,
 				});
 				const runWorkspace: RunWorkspace = {
 					hostPath: workspace.hostPath,
@@ -502,12 +498,16 @@ export class RunManager {
 				};
 				sandbox = createSandboxProvider({
 					boxes,
-					settings: runSettings,
+					definition: resolved.definition,
 					runId,
 					sessionId,
 					ownerId,
-					projectCwd: project.path,
+					scope: project.path,
 					workspace: runWorkspace,
+					mounts: {
+						workspace: projectWorkspaceRoot(config.box.workspaceRoot, ownerId, project.path),
+						cache: config.box.cacheDir,
+					},
 					signal: abort.signal,
 					onPhase: setPhase,
 				});
@@ -594,10 +594,10 @@ export class RunManager {
 					delegate,
 				];
 				const sandboxTools =
-					sandbox && boxImage
+					sandbox && boxDefinition
 						? [
 								createBoxTool(boxes, sandbox),
-								...(isPreparedBoxImage(boxImage) ? [createBrowserTool(sandbox)] : []),
+								...(boxDefinition.packs.includes("browser") ? [createBrowserTool(sandbox)] : []),
 							]
 						: [];
 				// The sandbox is the shell/browser boundary: boxed runs are
@@ -606,14 +606,14 @@ export class RunManager {
 				const skillsContext = skillsAdvertisement(skills);
 				const systemPrompt = buildSystemPrompt({
 					mode: "main",
-					...(sandbox && boxSettings && boxImage
+					...(sandbox && boxDefinition
 						? {
 								box: {
-									profile: profileForSettings(boxSettings),
-									cpus: boxSettings.cpus,
-									memoryMiB: boxSettings.memoryMiB,
-									maxProfile: boxSettings.maxProfile,
-									playwright: isPreparedBoxImage(boxImage),
+									profile: resourcePresetFor(boxDefinition.resources),
+									cpus: boxDefinition.resources.cpus,
+									memoryMiB: boxDefinition.resources.memoryMiB,
+									maxProfile: "server",
+									playwright: boxDefinition.packs.includes("browser"),
 								},
 							}
 						: { host: true }),

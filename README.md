@@ -170,7 +170,6 @@ pnpm relay serve       # foreground server from a source checkout
 │   │   └── core/           # Agent loop, runner, tools, sessions, context, display
 │   ├── client/             # Wire protocol + RelayClient (@vvtxn/client)
 │   ├── server/             # HTTP + SSE server hosting the runtime (@vvtxn/server)
-│   ├── box/                # Pooled Microsandbox VMs + session workspaces (@vvtxn/box)
 │   ├── cli/                # TUI client + serve subcommand (@vvtxn/cli)
 │   │   ├── agent/          # App entry point, config, components, hooks
 │   │   └── tui/            # Terminal UI framework (JSX runtime, Yoga layout)
@@ -194,7 +193,7 @@ packages/relay  (leaf — no internal deps)
        ↑
 packages/client  (protocol + transport + shared session-state reducer)
        ↑
-packages/server  (HTTP + SSE runtime host) ←── packages/box  (Microsandbox runtime, leaf)
+packages/server  (HTTP + SSE runtime host) ←── ../sandbox  (@vvtxn/sandbox, standalone sibling)
        ↑
 packages/cli  (TUI client + serve subcommand)   packages/web  (Solid SPA client)
        ↑
@@ -203,8 +202,8 @@ packages/local  (Linux x64 single executable; packages cli + server)
 
 The terminal and web clients talk to the server over the shared protocol in `packages/client`. The agent loop, tools,
 and session stores execute only in `packages/server`; `packages/relay` powers it and provides display utilities (message
-mapping, diffs) and the shared Graphite/Silver theme tokens to both clients. The server optionally uses `packages/box`
-for VM-isolated sessions.
+mapping, diffs) and the shared Graphite/Silver theme tokens to both clients. The server optionally uses the standalone
+sibling package `../sandbox` (`@vvtxn/sandbox`) for VM-isolated sessions.
 
 ### `packages/client/` — Wire Protocol + Client
 
@@ -226,54 +225,31 @@ An HTTP + SSE server built on `effect/http` and `@effect/platform-node`:
   session tokens
 - **Static serving** — serves the bundled web app by default; `RELAY_STATIC_DIR` overrides its location
 
-### `packages/box/` — Managed Microsandbox VMs
+### `../sandbox/` — Declarative Microsandbox Runtime
 
-Default isolated execution. Boxes are pooled Microsandbox compute workers per owner and project; sessions own
-durable workspaces and runs lease a box lazily only while a sandbox tool executes. The agent can resize the leased
-box live; idle boxes pause first (services stay warm), then stop after a longer idle window.
+Standalone sibling package `@vvtxn/sandbox` (own git repo) providing default isolated execution. Server-side Relay
+policy (session workspaces, git sanitization/credentials, tools, `.relay/box.json`) lives in `packages/server`;
+sandbox provides the declarative definitions, pinned pack builder, Effect manager, and Alchemy provider:
 
-- `manager.ts` — pooled box lifecycle, leases, live resize, pause/stop, budgets, queue, reconciliation, GC
-- `profiles.ts` — `tiny` (1 vCPU / 2 GB), `small` (2 / 4 GB), `medium` (4 / 8 GB) with disk bundles
-- `workspace.ts` — reflink clone of the project working tree (including dirty/untracked state), linked-worktree handling
-- `workspaces.ts` — durable per-session workspaces, markers, and orphan cleanup
-- `sanitize.ts` — removes secret `.env*` files (keeping the `.env.example`/`.env.sample`/`.env.template` templates),
-  `.npmrc`, SSH/cloud credential files and directories, and git URL credentials before the workspace is used
-- `manifest.ts` — versioned `box.json` per pooled worker under `RELAY_BOX_DATA_DIR`; box identity never contains a session id
-- `microsandbox.ts` — the only module that imports the native Microsandbox SDK
+- **Definitions** — `SandboxDefinition` declares base image, packs, starting resources, env, and logical mounts.
+  Content hashes derive the OCI image tag; identical declarations share one artifact.
+- **Pinned pack builder** — no Docker/Podman. Packs (`core`, `node`, `browser`, `gdb`, `build`, `git-askpass`) are
+  built from pinned Debian snapshot packages and SHA-256-verified archives into content-addressed layers and composed
+  with a pinned base image into an OCI layout loaded by Microsandbox. Build-time host tools: `tar`, `xz`, `unzip`.
+- **Manager** — pooled boxes, exclusive leases, live resize, stop/pause, queueing, capacity budget, manifests, GC.
+  Boxes start tiny (`1 vCPU / 512 MiB / 2 GiB` sparse disk); the agent can scale live to `small`, `medium`, or
+  `large`. Unused browser/gdb packs in the image cost no guest RAM until executed.
+- **Alchemy** — optional `@vvtxn/sandbox/alchemy` exposes `Box` as an Alchemy v2 resource backed by the same pack/image
+  store; runtime leases stay in the Effect manager.
 
-Boxes are enabled by default; set `RELAY_BOX=0` for explicitly unsandboxed host execution. The server environment
-reference ([`packages/server/AGENTS.md`](packages/server/AGENTS.md#environment)) lists the profile, budget, idle-timer,
-and image settings. The runtime prompt requires browser verification of rendered UI
-changes and exposes a `browser` tool that runs Playwright inside the managed box. A project can add
-`.relay/box.json` for its image, profile ceiling, and resource overrides. The agent starts at `tiny` and uses the `box`
-tool to resize before Playwright/browser tests, large builds, or multiple services. The default ceiling is `small`;
-set `RELAY_BOX_MAX_PROFILE=medium` and raise `RELAY_BOX_MEMORY_BUDGET_MIB` to at least 8320 MiB (the 8 GiB profile plus
-the 128 MiB VM overhead) to enable `medium`.
+Server boxes are enabled by default; `RELAY_BOX=0` selects explicitly unsandboxed host execution. The server environment
+reference lists the pack, budget, idle-timer, and store settings. Packs are built on first use into
+`RELAY_BOX_STORE_DIR` (default under the instance data dir).
 
-Build the prepared toolchain image once (Node 26, pnpm, Playwright + Chromium, Playwright's ffmpeg recorder, system
-`ffmpeg`, git, GitHub CLI, ripgrep, build tools, databases):
-
-```bash
-pnpm box:image
-```
-
-With the default `RELAY_BOX_IMAGE=auto`, new boxes use `relay-box:local` when it is loaded and fall back to
-`node:26-bookworm` otherwise. Playwright browsers are embedded at `/opt/playwright`, so the agent can run browser tests
-without downloading Chromium inside every box. The image also includes Playwright's ffmpeg recorder and the system
-`ffmpeg` command, so the agent can record and process videos of rendered flows. When the prepared image is active, the
-agent's system prompt requires real-browser verification of rendered UI changes.
-
-Boxed runs are unrestricted inside the VM: it is the execution boundary. Host mode runs directly on the host with no
-sandbox and no approval prompts; the server logs a warning at startup. In both modes the agent is instructed to stop
-and ask before actions that leave the box or are hard to undo.
-
-Boxes require Linux KVM, macOS Apple Silicon, or Windows WHP. The installed executable bundles the native Microsandbox
-runtime (a source checkout uses the workspace's `node_modules`); either way the host needs hypervisor access. The
-manager enforces a memory/CPU budget in addition to the running-box count, so paused boxes and concurrent sessions
-cannot oversubscribe the host.
-
-Use `relay box list|new|resize|pause|resume|stop|rm` to manage boxes; `relay box new [path]` creates a pooled worker
-without starting a thread.
+The runtime prompt requires real-browser verification of rendered UI changes and exposes a `browser` tool backed by
+Playwright + Chromium in the browser pack. A project can add `.relay/box.json` to choose packs and starting resources.
+Boxes require Linux KVM, macOS Apple Silicon, or Windows WHP; the installed executable bundles the native Microsandbox
+runtime.
 
 Sessions are the working copies. Each session gets a durable clone of the project workspace under
 `RELAY_SESSION_WORKSPACE_ROOT`; the agent edits, commits, and pushes to `main` there (no pull requests) once the user

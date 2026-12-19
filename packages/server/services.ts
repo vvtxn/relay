@@ -3,9 +3,12 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { BoxManager } from "@vvtxn/box/types.ts";
-import { Boxes, boxesLayer } from "@vvtxn/box/service.ts";
-import { createWorkspaceManager, type WorkspaceManager } from "@vvtxn/box/workspaces.ts";
+import type { SandboxManager } from "@vvtxn/sandbox/types.ts";
+import { SandboxImages } from "@vvtxn/sandbox";
+import { toSandboxError } from "@vvtxn/sandbox/errors.ts";
+import { DisabledSandboxManager, createSandboxManager } from "@vvtxn/sandbox/manager.ts";
+import { Sandboxes as Boxes } from "@vvtxn/sandbox/service.ts";
+import { createWorkspaceManager, type WorkspaceManager } from "./workspaces/workspaces.ts";
 import type { AuthenticatedUser, AuthIdentity } from "@vvtxn/relay/core/index.ts";
 import {
 	createSecretCipher,
@@ -47,7 +50,7 @@ export interface ServerServices {
 	workspaces: WorkspaceManager;
 	/** The single local identity every request resolves to. */
 	localUser: AuthenticatedUser;
-	boxes: BoxManager;
+	boxes: SandboxManager;
 	/** Releases every layer resource (the database connection, box leases). */
 	shutdown: () => Promise<void>;
 }
@@ -271,10 +274,31 @@ function resolveLocalUser(userStore: DatabaseUserStore): Effect.Effect<Authentic
  * sequential (config → database → stores → boxes → runs) and keep every layer's
  * output available to consumers downstream.
  */
+const boxesLayer = (config: ServerConfig) =>
+	Layer.effect(
+		Boxes,
+		Effect.sync(() => {
+			if (!config.box.enabled) return new DisabledSandboxManager();
+			const images = new SandboxImages({
+				storeDir: config.box.storeDir,
+				log: (message) => console.log(message),
+			});
+			return createSandboxManager({
+				...config.box.manager,
+				ensureImage: (definition) =>
+					Effect.tryPromise({
+						try: () => images.ensureImage(definition),
+						catch: (error) =>
+							toSandboxError(error, `Could not prepare sandbox image for ${definition.name}`),
+					}),
+			});
+		}),
+	);
+
 export const serverLayer = (config: ServerConfig) => {
 	const base = database.pipe(Layer.provideMerge(configLayer(config)));
 	const stores = storesLayer.pipe(Layer.provideMerge(base));
-	const boxes = boxesLayer(config.box).pipe(Layer.provideMerge(stores));
+	const boxes = boxesLayer(config).pipe(Layer.provideMerge(stores));
 	const workspaces = workspacesLayer.pipe(Layer.provideMerge(boxes));
 	return runsLayer.pipe(Layer.provideMerge(workspaces));
 };

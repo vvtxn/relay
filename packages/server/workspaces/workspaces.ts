@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { Effect } from "effect";
-import { BoxError, toBoxError } from "./errors.ts";
+import { SandboxError, toSandboxError } from "@vvtxn/sandbox/errors.ts";
 import { cleanupTempWorkspaces, configureGitRemotes, prepareWorkspace } from "./workspace.ts";
 
 /** A durable workspace owned by one session (thread). */
@@ -31,11 +31,11 @@ export interface WorkspaceManager {
 		ownerId: string;
 		projectCwd: string;
 		exclude: string[];
-	}): Effect.Effect<SessionWorkspace, BoxError>;
+	}): Effect.Effect<SessionWorkspace, SandboxError>;
 	/** Resolve an existing session workspace without creating or cloning one. */
 	find(input: { sessionId: string; ownerId: string; projectCwd: string }): SessionWorkspace | null;
-	removeSessions(sessionIds: ReadonlySet<string>): Effect.Effect<number, BoxError>;
-	gc(activeSessionIds: ReadonlySet<string>): Effect.Effect<number, BoxError>;
+	removeSessions(sessionIds: ReadonlySet<string>): Effect.Effect<number, SandboxError>;
+	gc(activeSessionIds: ReadonlySet<string>): Effect.Effect<number, SandboxError>;
 }
 
 interface WorkspaceMarker {
@@ -107,10 +107,10 @@ class WorkspaceManagerImpl implements WorkspaceManager {
 		ownerId: string;
 		projectCwd: string;
 		exclude: string[];
-	}): Effect.Effect<SessionWorkspace, BoxError> {
+	}): Effect.Effect<SessionWorkspace, SandboxError> {
 		return Effect.tryPromise({
 			try: () => this.ensureInternal(input),
-			catch: (error) => toBoxError(error, "Could not prepare the session workspace"),
+			catch: (error) => toSandboxError(error, "Could not prepare the session workspace"),
 		});
 	}
 
@@ -128,7 +128,7 @@ class WorkspaceManagerImpl implements WorkspaceManager {
 		};
 	}
 
-	removeSessions(sessionIds: ReadonlySet<string>): Effect.Effect<number, BoxError> {
+	removeSessions(sessionIds: ReadonlySet<string>): Effect.Effect<number, SandboxError> {
 		return Effect.tryPromise({
 			try: async () => {
 				let removed = 0;
@@ -137,11 +137,11 @@ class WorkspaceManagerImpl implements WorkspaceManager {
 				}
 				return removed;
 			},
-			catch: (error) => toBoxError(error, "Could not remove session workspaces"),
+			catch: (error) => toSandboxError(error, "Could not remove session workspaces"),
 		});
 	}
 
-	gc(activeSessionIds: ReadonlySet<string>): Effect.Effect<number, BoxError> {
+	gc(activeSessionIds: ReadonlySet<string>): Effect.Effect<number, SandboxError> {
 		return Effect.tryPromise({
 			try: async () => {
 				let removed = 0;
@@ -151,7 +151,7 @@ class WorkspaceManagerImpl implements WorkspaceManager {
 				}
 				return removed;
 			},
-			catch: (error) => toBoxError(error, "Could not collect orphaned session workspaces"),
+			catch: (error) => toSandboxError(error, "Could not collect orphaned session workspaces"),
 		});
 	}
 
@@ -162,7 +162,7 @@ class WorkspaceManagerImpl implements WorkspaceManager {
 		exclude: string[];
 	}): Promise<SessionWorkspace> {
 		if (isPathInside(this.root, input.projectCwd) || isPathInside(input.projectCwd, this.root)) {
-			throw new BoxError({
+			throw new SandboxError({
 				message:
 					"The session workspace root and project directory must not contain one another " +
 					`(${this.root} vs ${input.projectCwd}).`,

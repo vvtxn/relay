@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statfsSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
-import { BoxError } from "./errors.ts";
+import { SandboxError } from "@vvtxn/sandbox/errors.ts";
 import { sanitizeWorkspace } from "./sanitize.ts";
 
 const COPY_TIMEOUT_MS = 5 * 60_000;
@@ -17,7 +17,7 @@ function run(command: string, args: string[], timeoutMs = COPY_TIMEOUT_MS): Prom
 		});
 		const timer = setTimeout(() => {
 			child.kill("SIGKILL");
-			reject(new BoxError({ message: `${command} timed out after ${timeoutMs}ms` }));
+			reject(new SandboxError({ message: `${command} timed out after ${timeoutMs}ms` }));
 		}, timeoutMs);
 		child.once("error", (error) => {
 			clearTimeout(timer);
@@ -26,7 +26,7 @@ function run(command: string, args: string[], timeoutMs = COPY_TIMEOUT_MS): Prom
 		child.once("close", (code) => {
 			clearTimeout(timer);
 			if (code === 0) resolvePromise();
-			else reject(new BoxError({ message: `${command} exited with code ${code}: ${stderr.trim()}` }));
+			else reject(new SandboxError({ message: `${command} exited with code ${code}: ${stderr.trim()}` }));
 		});
 	});
 }
@@ -44,7 +44,7 @@ function capture(command: string, args: string[], timeoutMs = COPY_TIMEOUT_MS): 
 		});
 		const timer = setTimeout(() => {
 			child.kill("SIGKILL");
-			reject(new BoxError({ message: `${command} timed out after ${timeoutMs}ms` }));
+			reject(new SandboxError({ message: `${command} timed out after ${timeoutMs}ms` }));
 		}, timeoutMs);
 		child.once("error", (error) => {
 			clearTimeout(timer);
@@ -53,7 +53,7 @@ function capture(command: string, args: string[], timeoutMs = COPY_TIMEOUT_MS): 
 		child.once("close", (code) => {
 			clearTimeout(timer);
 			if (code === 0) resolvePromise(stdout);
-			else reject(new BoxError({ message: `${command} exited with code ${code}: ${stderr.trim()}` }));
+			else reject(new SandboxError({ message: `${command} exited with code ${code}: ${stderr.trim()}` }));
 		});
 	});
 }
@@ -111,12 +111,12 @@ function checkFreeSpace(destinationParent: string): void {
 		const stats = statfsSync(destinationParent);
 		const free = Number(stats.bavail) * Number(stats.bsize);
 		if (free < MIN_FREE_BYTES) {
-			throw new BoxError({
+			throw new SandboxError({
 				message: `Not enough free space for a box workspace at ${destinationParent} (${Math.round(free / 1024 / 1024)} MiB free)`,
 			});
 		}
 	} catch (error) {
-		if (error instanceof BoxError) throw error;
+		if (error instanceof SandboxError) throw error;
 		// statfs is not available everywhere; the copy reports the real failure.
 	}
 }
@@ -145,7 +145,7 @@ async function gitToplevel(projectCwd: string): Promise<string> {
 		child.once("error", reject);
 		child.once("close", (code) => {
 			if (code === 0 && stdout.trim()) resolvePromise(stdout.trim());
-			else reject(new BoxError({ message: `Could not resolve the main Git worktree: ${stderr.trim()}` }));
+			else reject(new SandboxError({ message: `Could not resolve the main Git worktree: ${stderr.trim()}` }));
 		});
 	});
 }
@@ -177,7 +177,7 @@ async function copyLinkedWorktree(projectCwd: string, destination: string): Prom
 	await run("git", ["clone", "--no-hardlinks", toplevel, destination]);
 	const cloneGit = join(destination, ".git");
 	if (!existsSync(cloneGit)) {
-		throw new BoxError({ message: "Git clone did not produce a standalone .git directory" });
+		throw new SandboxError({ message: "Git clone did not produce a standalone .git directory" });
 	}
 	// Overlay the worktree's dirty, untracked, and ignored files onto the clone.
 	// Skip the worktree's .git file: it points at the main checkout.
@@ -202,8 +202,9 @@ export async function prepareWorkspace(
 	excludes: string[] = [],
 ): Promise<string[]> {
 	const source = resolve(projectCwd);
-	if (!existsSync(source)) throw new BoxError({ message: `Project directory does not exist: ${source}` });
-	if (!lstatSync(source).isDirectory()) throw new BoxError({ message: `Project path is not a directory: ${source}` });
+	if (!existsSync(source)) throw new SandboxError({ message: `Project directory does not exist: ${source}` });
+	if (!lstatSync(source).isDirectory())
+		throw new SandboxError({ message: `Project path is not a directory: ${source}` });
 
 	mkdirSync(boxDir, { recursive: true, mode: 0o700 });
 	checkFreeSpace(boxDir);
@@ -218,7 +219,7 @@ export async function prepareWorkspace(
 		await configureGitRemotes(temp);
 
 		if (existsSync(boxWorkspace)) {
-			throw new BoxError({ message: `Box workspace already exists: ${boxWorkspace}` });
+			throw new SandboxError({ message: `Box workspace already exists: ${boxWorkspace}` });
 		}
 		renameSync(temp, boxWorkspace);
 		return removed;

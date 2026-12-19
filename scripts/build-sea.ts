@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const relayPackageJson = join(root, "packages", "relay", "package.json");
-const boxPackageJson = join(root, "packages", "box", "package.json");
+const boxPackageJson = join(root, "..", "sandbox", "package.json");
 const vp = join(root, "node_modules", ".bin", process.platform === "win32" ? "vp.cmd" : "vp");
 const runtimeDir = join(root, "packages", "local", ".sea-runtime");
 const manifestPath = join(root, "packages", "local", ".sea-assets.json");

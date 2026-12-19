@@ -6,8 +6,9 @@ import type { ProviderKind } from "@vvtxn/relay/api/types.ts";
 import { expandHomePath, relayInstance, serverBuild, type ServerBuild } from "@vvtxn/relay/core/paths.ts";
 import { serverStamp } from "@vvtxn/relay/core/server-stamp.ts";
 import { validateWorkspacePathSync } from "@vvtxn/relay/core/workspace.ts";
-import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
-import type { BoxManagerConfig, BoxProfile, BoxSecret } from "@vvtxn/box/types.ts";
+import { RESOURCE_PRESETS, isResourcePreset, type ResourcePreset, type SandboxResources } from "@vvtxn/sandbox";
+import type { SandboxManagerConfig, SandboxSecret } from "@vvtxn/sandbox/types.ts";
+import { RELAY_BOX_PACKS, type RelayBoxDefaults } from "./box-config.ts";
 
 /** Backend holding per-user settings (the LLM API key). */
 export type SettingsStoreBackend = "file" | "database";
@@ -15,6 +16,19 @@ export type SettingsStoreBackend = "file" | "database";
 /** Embedded SQLite database backing sessions, workspaces, and usage. */
 export interface DatabaseBackend {
 	path: string;
+}
+
+/** Relay's box configuration plus the generic sandbox manager configuration. */
+export interface RelayBoxConfig {
+	enabled: boolean;
+	/** Directory containing per-project workspace roots mounted at /workspace. */
+	workspaceRoot: string;
+	/** Content-addressed pack/image store. */
+	storeDir: string;
+	/** Host directory mounted at /relay-cache. */
+	cacheDir: string;
+	defaults: RelayBoxDefaults;
+	manager: Omit<SandboxManagerConfig, "ensureImage">;
 }
 
 export interface ServerConfig {
@@ -66,7 +80,7 @@ export interface ServerConfig {
 	staticDir: string | null;
 	/** Isolated box runtime configuration. Disabled by default. The installed executable bundles the native Microsandbox
 runtime; the host still needs KVM/hypervisor access. */
-	box: BoxManagerConfig;
+	box: RelayBoxConfig;
 }
 
 const DEFAULT_PORT = 7433;
@@ -112,12 +126,21 @@ function booleanEnv(value: string | undefined, fallback: boolean, name: string):
 	throw new Error(`${name} must be a boolean (got "${value}")`);
 }
 
-function boxProfileEnv(value: string | undefined, fallback: BoxProfile, name: string): BoxProfile {
+function boxProfileEnv(value: string | undefined, fallback: ResourcePreset, name: string): ResourcePreset {
 	if (value === undefined || value === "") return fallback;
-	if (!isBoxProfile(value)) {
-		throw new Error(`${name} must be "tiny", "small", or "medium" (got "${value}")`);
+	if (!isResourcePreset(value)) {
+		throw new Error(`${name} must be one of ${Object.keys(RESOURCE_PRESETS).join(", ")} (got "${value}")`);
 	}
 	return value;
+}
+
+function boxPacksEnv(value: string | undefined): readonly string[] {
+	if (value === undefined || value.trim() === "") return RELAY_BOX_PACKS;
+	const packs = value
+		.split(",")
+		.map((entry) => entry.trim())
+		.filter(Boolean);
+	return packs.length > 0 ? packs : RELAY_BOX_PACKS;
 }
 
 /** GitHub host from a project's origin remote, for mirroring local gh auth. */
@@ -156,17 +179,21 @@ function hostGitHubToken(host: string): string | undefined {
 	}
 }
 
-function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: string, root: string): BoxManagerConfig {
+function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: string, root: string): RelayBoxConfig {
 	const dataDir = expandHomePath(envValue(env, "RELAY_BOX_DATA_DIR") ?? join(root, "boxes"), env);
 	const cacheDir = expandHomePath(envValue(env, "RELAY_BOX_CACHE_DIR") ?? join(root, "box-cache"), env);
+	const storeDir = expandHomePath(envValue(env, "RELAY_BOX_STORE_DIR") ?? join(root, "sandbox-store"), env);
 	const workspaceRoot = expandHomePath(
 		envValue(env, "RELAY_SESSION_WORKSPACE_ROOT") ?? join(root, "workspaces"),
 		env,
 	);
-	// `small` is the default ceiling so every selectable profile fits the
-	// default memory budget. Raise both to enable `medium`.
-	const maxProfile = boxProfileEnv(env.RELAY_BOX_MAX_PROFILE, "small", "RELAY_BOX_MAX_PROFILE");
 	const requestedProfile = boxProfileEnv(env.RELAY_BOX_PROFILE, "tiny", "RELAY_BOX_PROFILE");
+	const base = RESOURCE_PRESETS[requestedProfile];
+	const resources: SandboxResources = {
+		cpus: positiveInt(env.RELAY_BOX_CPUS, base.cpus, "RELAY_BOX_CPUS", 64),
+		memoryMiB: positiveInt(env.RELAY_BOX_MEMORY_MIB, base.memoryMiB, "RELAY_BOX_MEMORY_MIB", 65_536),
+		rootDiskMiB: positiveInt(env.RELAY_BOX_ROOT_DISK_MIB, base.rootDiskMiB, "RELAY_BOX_ROOT_DISK_MIB", 1_048_576),
+	};
 	const explicitToken =
 		envValue(env, "RELAY_BOX_GITHUB_TOKEN") ?? envValue(env, "GITHUB_TOKEN") ?? envValue(env, "GH_TOKEN");
 	// A single-user local server mirrors the operator's own `gh` session into the
@@ -178,20 +205,24 @@ function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: s
 	const gitHosts = gitHost === "github.com" ? ["github.com", "api.github.com", "uploads.github.com"] : [gitHost];
 	// Resolved per lease: `gh auth login` or a rotated token applies to the next
 	// box instead of requiring a server restart. A changed set recreates the VM.
-	const resolveSecrets = (): readonly BoxSecret[] => {
+	const resolveSecrets = (): readonly SandboxSecret[] => {
 		const token = explicitToken ?? hostGitHubToken(gitHost);
 		return token ? [{ envVar: "GITHUB_TOKEN", value: token, allowedHosts: gitHosts }] : [];
 	};
-	const profile = profileRank(requestedProfile) > profileRank(maxProfile) ? maxProfile : requestedProfile;
-	const resources = profileResources(profile);
-	// Pause/stop/retention accept zero to disable that transition.
-	const pauseMs = nonNegativeInt(env.RELAY_BOX_PAUSE_MS, 5 * 60_000, "RELAY_BOX_PAUSE_MS", 24 * 60 * 60_000);
+	// Pause/stop/retention accept zero to disable that transition. Pausing keeps
+	// RAM charged, so default to stopping directly and keep pauses opt-in.
+	const pauseMs = nonNegativeInt(env.RELAY_BOX_PAUSE_MS, 0, "RELAY_BOX_PAUSE_MS", 24 * 60 * 60_000);
 	const stopMs = nonNegativeInt(env.RELAY_BOX_STOP_MS, 60 * 60_000, "RELAY_BOX_STOP_MS", 7 * 24 * 60 * 60_000);
-	return {
-		enabled: booleanEnv(env.RELAY_BOX, true, "RELAY_BOX"),
+	const defaults: RelayBoxDefaults = {
+		packs: boxPacksEnv(env.RELAY_BOX_PACKS),
+		resources,
+		env: {},
+		exclude: [],
+	};
+	const manager: Omit<SandboxManagerConfig, "ensureImage"> = {
 		dataDir,
 		cacheDir,
-		workspaceRoot,
+		storeDir,
 		maxRunning: positiveInt(env.RELAY_BOX_MAX_RUNNING, 4, "RELAY_BOX_MAX_RUNNING", 64),
 		maxCpus: positiveInt(env.RELAY_BOX_MAX_CPUS, 8, "RELAY_BOX_MAX_CPUS", 64),
 		maxMemoryMiB: positiveInt(env.RELAY_BOX_MEMORY_BUDGET_MIB, 6144, "RELAY_BOX_MEMORY_BUDGET_MIB", 1_048_576),
@@ -210,23 +241,15 @@ function boxConfigFromEnv(env: Record<string, string | undefined>, defaultCwd: s
 			"RELAY_BOX_RETENTION_MS",
 			365 * 24 * 60 * 60_000,
 		),
-		maxProfile,
 		secrets: resolveSecrets,
-		defaults: {
-			image: env.RELAY_BOX_IMAGE?.trim() || "auto",
-			profile,
-			maxProfile,
-			cpus: positiveInt(env.RELAY_BOX_CPUS, resources.cpus, "RELAY_BOX_CPUS", 64),
-			memoryMiB: positiveInt(env.RELAY_BOX_MEMORY_MIB, resources.memoryMiB, "RELAY_BOX_MEMORY_MIB", 65_536),
-			rootDiskMiB: positiveInt(
-				env.RELAY_BOX_ROOT_DISK_MIB,
-				resources.rootDiskMiB,
-				"RELAY_BOX_ROOT_DISK_MIB",
-				1_048_576,
-			),
-			env: {},
-			exclude: [],
-		},
+	};
+	return {
+		enabled: booleanEnv(env.RELAY_BOX, true, "RELAY_BOX"),
+		workspaceRoot,
+		storeDir,
+		cacheDir,
+		defaults,
+		manager,
 	};
 }
 

@@ -273,14 +273,20 @@ summary when boxes are enabled.
 - Settings storage: `RELAY_SETTINGS_STORE` (`file` default, or `database`), `RELAY_SECRET_KEY` /
   `RELAY_SECRET_KEY_FILE` (master key; required with the database backend)
 - Boxes (on by default; `RELAY_BOX=0` selects unsandboxed host execution with a startup warning):
-  `RELAY_BOX_RETENTION_MS` (24h default; applies to stopped boxes), `RELAY_BOX_PROFILE` (`tiny` default),
-  `RELAY_BOX_MAX_PROFILE` (`small`), `RELAY_BOX_IMAGE` (`auto` by default; uses `relay-box:local` when loaded),
-  `RELAY_BOX_MAX_RUNNING`, `RELAY_BOX_MAX_CPUS`, `RELAY_BOX_MEMORY_BUDGET_MIB`,
-  `RELAY_BOX_VM_OVERHEAD_MIB`, `RELAY_BOX_PAUSE_MS`, `RELAY_BOX_STOP_MS`, `RELAY_BOX_RETENTION_MS`,
-  `RELAY_BOX_ACQUIRE_TIMEOUT_MS`, `RELAY_BOX_DATA_DIR`, `RELAY_BOX_CACHE_DIR`,
-  `RELAY_SESSION_WORKSPACE_ROOT`, `RELAY_BOX_GITHUB_TOKEN` (falls back to `GITHUB_TOKEN`/`GH_TOKEN`),
-  `RELAY_BOX_GIT_HOST`. Per-box defaults override the profile: `RELAY_BOX_CPUS`, `RELAY_BOX_MEMORY_MIB`,
-  `RELAY_BOX_ROOT_DISK_MIB`
+  `RELAY_BOX_DATA_DIR`, `RELAY_BOX_CACHE_DIR` (mounted at `/relay-cache`), `RELAY_BOX_STORE_DIR`
+  (`RELAY_DATA_DIR/sandbox-store`; pinned pack layers + derived OCI images), `RELAY_SESSION_WORKSPACE_ROOT`,
+  `RELAY_BOX_PACKS` (default `browser,core,git-askpass,node`; browser is cached on disk and costs no RAM until run),
+  `RELAY_BOX_PROFILE` (`tiny` default start: 1 vCPU / 512 MiB / 2 GiB), `RELAY_BOX_CPUS`,
+  `RELAY_BOX_MEMORY_MIB`, `RELAY_BOX_ROOT_DISK_MIB`, `RELAY_BOX_MAX_RUNNING`, `RELAY_BOX_MAX_CPUS`,
+  `RELAY_BOX_MEMORY_BUDGET_MIB`, `RELAY_BOX_VM_OVERHEAD_MIB`, `RELAY_BOX_PAUSE_MS` (0 = pause disabled; stop is the
+  default idle transition), `RELAY_BOX_STOP_MS`, `RELAY_BOX_RETENTION_MS`, `RELAY_BOX_ACQUIRE_TIMEOUT_MS`,
+  `RELAY_BOX_GITHUB_TOKEN` (falls back to `GITHUB_TOKEN`/`GH_TOKEN`), `RELAY_BOX_GIT_HOST`.
+- The manager counts current allocations against the CPU/memory budget, not boot-time hotplug ceilings. Agents start
+  tiny and call the `box` tool (`tiny`/`small`/`medium`/`large`) to resize live; capacity growth may evict idle boxes.
+- `.relay/box.json` (v1 or v2) can override `packs`, starting resources (`profile`/`cpus`/`memoryMiB`/`rootDiskMiB`),
+  `env`, and `exclude`. Legacy `image`/`maxProfile` fields are accepted for compatibility.
+- Pack/image artifacts are built by `@vvtxn/sandbox` from pinned inputs (Debian snapshot index + archives by SHA-256);
+  there is no container engine or `box:image` step. First use of a definition builds missing packs into the store.
 
 ## Running
 

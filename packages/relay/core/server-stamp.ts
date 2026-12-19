@@ -18,8 +18,8 @@ import { type RelayInstance, relayInstance } from "./paths.ts";
  *   its stat.
  */
 
-const DEV_PACKAGES = ["packages/server", "packages/client", "packages/relay", "packages/box"];
-const DEV_FILES = ["package.json", "pnpm-lock.yaml"];
+const DEV_PACKAGES = ["packages/server", "packages/client", "packages/relay", "../sandbox/src"];
+const DEV_FILES = ["package.json", "pnpm-lock.yaml", "../sandbox/package.json"];
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".json"]);
 
 function digest(...parts: string[]): string {

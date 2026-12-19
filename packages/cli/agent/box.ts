@@ -12,10 +12,10 @@ function usage(): void {
 	console.log(
 		[
 			"Usage:",
-			"  relay box new [path] [tiny|small|medium]  # create a pooled worker",
+			"  relay box new [path] [tiny|small|medium|large]  # create a pooled worker",
 			"  relay box list",
 			"  relay box pause|resume|stop <boxId>",
-			"  relay box resize <boxId> <tiny|small|medium>",
+			"  relay box resize <boxId> <tiny|small|medium|large>",
 			"  relay box rm <boxId>",
 		].join("\n"),
 	);
@@ -28,9 +28,12 @@ async function withClient<T>(fn: (client: RelayClient) => Promise<T>): Promise<T
 }
 
 async function create(args: string[]): Promise<void> {
-	const target = resolve(args[0] && !["tiny", "small", "medium"].includes(args[0]) ? args[0] : ".");
-	const candidate = args.find((arg) => arg === "tiny" || arg === "small" || arg === "medium");
-	const profile = candidate === "tiny" || candidate === "small" || candidate === "medium" ? candidate : undefined;
+	const target = resolve(args[0] && !["tiny", "small", "medium", "large"].includes(args[0]) ? args[0] : ".");
+	const candidate = args.find((arg) => arg === "tiny" || arg === "small" || arg === "medium" || arg === "large");
+	const profile =
+		candidate === "tiny" || candidate === "small" || candidate === "medium" || candidate === "large"
+			? candidate
+			: undefined;
 	await withClient(async (client) => {
 		const { box } = await client.createBox(target, profile);
 		console.log(`${box.boxId}  ${box.profile}  ${box.cpus} vCPU/${box.memoryMiB} MiB  ${box.state}`);
@@ -73,7 +76,7 @@ async function action(sub: "pause" | "resume" | "stop", args: string[]): Promise
 
 async function resize(args: string[]): Promise<void> {
 	const [boxId, profile] = args;
-	if (!boxId || (profile !== "tiny" && profile !== "small" && profile !== "medium")) {
+	if (!boxId || (profile !== "tiny" && profile !== "small" && profile !== "medium" && profile !== "large")) {
 		usage();
 		process.exit(1);
 	}

@@ -1,9 +1,8 @@
 import { Effect } from "effect";
 import type { HttpServerRequest } from "effect/http";
 import type { HttpServerResponse } from "effect/http";
-import { resolveProjectBoxSettings } from "@vvtxn/box/config.ts";
-import { isBoxProfile, profileRank, profileResources } from "@vvtxn/box/profiles.ts";
-import type { BoxSettings, BoxStatus } from "@vvtxn/box/types.ts";
+import { RESOURCE_PRESETS, isResourcePreset } from "@vvtxn/sandbox";
+import type { SandboxStatus } from "@vvtxn/sandbox/types.ts";
 import { validateWorkspacePath } from "@vvtxn/relay/core/workspace.ts";
 import type {
 	BoxListResponse,
@@ -13,18 +12,20 @@ import type {
 	CreateBoxRequest,
 	StatusResponse,
 } from "@vvtxn/client/protocol.ts";
+import { buildRelayDefinition, readProjectConfig } from "./box-config.ts";
 import { boxSummary } from "./box-summary.ts";
 import { BadRequestError, error, ForbiddenError, json, NotFoundError, readJsonBody } from "./http.ts";
 import type { RequestServices } from "./services.ts";
+import { projectWorkspaceRoot } from "./workspaces/workspaces.ts";
 
 function ownedBox(
 	services: RequestServices,
 	boxId: string,
-): Effect.Effect<BoxStatus, NotFoundError | ForbiddenError | Error> {
+): Effect.Effect<SandboxStatus, NotFoundError | ForbiddenError | Error> {
 	return Effect.gen(function* () {
 		const status = yield* services.boxes
 			.status(boxId)
-			.pipe(Effect.catchTag("BoxError", (boxError) => Effect.fail(new Error(boxError.message))));
+			.pipe(Effect.catchTag("SandboxError", (boxError) => Effect.fail(new Error(boxError.message))));
 		if (!status) return yield* Effect.fail(new NotFoundError(`No box found: ${boxId}`));
 		if (status.ownerId !== services.user.id) {
 			return yield* Effect.fail(new ForbiddenError("This box belongs to another user"));
@@ -52,35 +53,34 @@ export function handleCreateBox(
 			const ErrorClass = workspace.reason === "outside-roots" ? ForbiddenError : BadRequestError;
 			return yield* Effect.fail(new ErrorClass(workspace.message));
 		}
-		const base = yield* Effect.tryPromise({
-			try: () => resolveProjectBoxSettings(workspace.path, services.config.box.defaults),
+		const requested = body.profile;
+		if (requested !== undefined && !isResourcePreset(requested)) {
+			return yield* Effect.fail(
+				new BadRequestError(`"profile" must be one of ${Object.keys(RESOURCE_PRESETS).join(", ")}`),
+			);
+		}
+		const resolved = yield* Effect.tryPromise({
+			try: async () => {
+				const config = await readProjectConfig(workspace.path);
+				return buildRelayDefinition(
+					services.config.box.defaults,
+					requested !== undefined ? { ...(config ?? {}), profile: requested } : config,
+				);
+			},
 			catch: (cause) => new BadRequestError(cause instanceof Error ? cause.message : String(cause)),
 		});
-		let settings: BoxSettings = base;
-		const requested = body.profile;
-		if (requested !== undefined) {
-			if (!isBoxProfile(requested)) {
-				return yield* Effect.fail(new BadRequestError('"profile" must be "tiny", "small", or "medium"'));
-			}
-			if (profileRank(requested) > profileRank(base.maxProfile)) {
-				return yield* Effect.fail(new BadRequestError(`This project allows at most ${base.maxProfile}`));
-			}
-			const resources = profileResources(requested);
-			settings = {
-				...base,
-				profile: requested,
-				cpus: resources.cpus,
-				memoryMiB: resources.memoryMiB,
-				rootDiskMiB: Math.max(base.rootDiskMiB, resources.rootDiskMiB),
-			};
-		}
+		const mounts = {
+			workspace: projectWorkspaceRoot(services.config.box.workspaceRoot, services.user.id, workspace.path),
+			cache: services.config.box.cacheDir,
+		};
 		const status = yield* services.boxes
 			.create({
 				ownerId: services.user.id,
-				projectCwd: workspace.path,
-				settings,
+				scope: workspace.path,
+				definition: resolved.definition,
+				mounts,
 			})
-			.pipe(Effect.catchTag("BoxError", (boxError) => Effect.fail(new BadRequestError(boxError.message))));
+			.pipe(Effect.catchTag("SandboxError", (boxError) => Effect.fail(new BadRequestError(boxError.message))));
 		return json({ box: boxSummary(status) } satisfies BoxResponse, 201);
 	});
 }
@@ -91,7 +91,7 @@ export function handleListBoxes(
 	return Effect.gen(function* () {
 		const boxes = yield* services.boxes
 			.list(services.user.id)
-			.pipe(Effect.catchTag("BoxError", (boxError) => Effect.fail(new Error(boxError.message))));
+			.pipe(Effect.catchTag("SandboxError", (boxError) => Effect.fail(new Error(boxError.message))));
 		return json({
 			boxes: boxes.map((box) => boxSummary(box)),
 		} satisfies BoxListResponse);
@@ -116,13 +116,15 @@ export function handleResizeBox(
 	return Effect.gen(function* () {
 		yield* ownedBox(services, boxId);
 		const body = yield* readJsonBody<BoxResizeRequest>(request);
-		if (!body || !isBoxProfile(body.profile)) {
-			return yield* Effect.fail(new BadRequestError('"profile" must be "tiny", "small", or "medium"'));
+		if (!body || !isResourcePreset(body.profile)) {
+			return yield* Effect.fail(
+				new BadRequestError(`"profile" must be one of ${Object.keys(RESOURCE_PRESETS).join(", ")}`),
+			);
 		}
 		const profile: BoxProfileName = body.profile;
-		return yield* services.boxes.resize(boxId, profile).pipe(
+		return yield* services.boxes.resize(boxId, RESOURCE_PRESETS[profile]).pipe(
 			Effect.map((box) => json({ box: boxSummary(box) } satisfies BoxResponse)),
-			Effect.catchTag("BoxError", (boxError) => Effect.succeed(boxFailure(boxError))),
+			Effect.catchTag("SandboxError", (boxError) => Effect.succeed(boxFailure(boxError))),
 		);
 	});
 }
@@ -135,7 +137,7 @@ export function handlePauseBox(
 		yield* ownedBox(services, boxId);
 		return yield* services.boxes.pause(boxId).pipe(
 			Effect.map(() => json({ status: "ok" } satisfies StatusResponse)),
-			Effect.catchTag("BoxError", (boxError) => Effect.succeed(boxFailure(boxError))),
+			Effect.catchTag("SandboxError", (boxError) => Effect.succeed(boxFailure(boxError))),
 		);
 	});
 }
@@ -148,7 +150,7 @@ export function handleResumeBox(
 		yield* ownedBox(services, boxId);
 		return yield* services.boxes.resume(boxId).pipe(
 			Effect.map(() => json({ status: "ok" } satisfies StatusResponse)),
-			Effect.catchTag("BoxError", (boxError) => Effect.succeed(boxFailure(boxError))),
+			Effect.catchTag("SandboxError", (boxError) => Effect.succeed(boxFailure(boxError))),
 		);
 	});
 }
@@ -161,7 +163,7 @@ export function handleStopBox(
 		yield* ownedBox(services, boxId);
 		return yield* services.boxes.stop(boxId).pipe(
 			Effect.map(() => json({ status: "ok" } satisfies StatusResponse)),
-			Effect.catchTag("BoxError", (boxError) => Effect.succeed(boxFailure(boxError))),
+			Effect.catchTag("SandboxError", (boxError) => Effect.succeed(boxFailure(boxError))),
 		);
 	});
 }
@@ -174,7 +176,7 @@ export function handleRemoveBox(
 		yield* ownedBox(services, boxId);
 		return yield* services.boxes.destroy(boxId).pipe(
 			Effect.map(() => json({ status: "ok" } satisfies StatusResponse)),
-			Effect.catchTag("BoxError", (boxError) => Effect.succeed(boxFailure(boxError))),
+			Effect.catchTag("SandboxError", (boxError) => Effect.succeed(boxFailure(boxError))),
 		);
 	});
 }

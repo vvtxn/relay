@@ -320,7 +320,7 @@ export function createBrowserTool(provider: SandboxProvider): Tool {
 				const result = yield* provider
 					.withLease((lease) => lease.exec(command, { timeoutMs: 180_000 }))
 					.pipe(
-						Effect.catchTag("BoxError", (error) =>
+						Effect.catchTag("SandboxError", (error) =>
 							Effect.succeed({
 								code: 1,
 								stdout: "",

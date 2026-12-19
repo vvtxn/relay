@@ -82,16 +82,17 @@ export async function startServer(): Promise<void> {
 	const config = serverConfigFromEnv();
 	const services = await createServices(config);
 
-	if (services.boxes.enabled) {
+	if (config.box.enabled) {
 		try {
 			await Effect.runPromise(services.boxes.reconcile());
-			const image = config.box.defaults.image === "auto" ? "auto image" : config.box.defaults.image;
+			const resources = config.box.defaults.resources;
 			console.log(
-				`Boxes: enabled (${image}, ${config.box.defaults.profile} default, ` +
-					`max ${config.box.maxRunning} running, ${config.box.maxMemoryMiB} MiB budget)`,
+				`Boxes: enabled (start ${resources.cpus} vCPU / ${resources.memoryMiB} MiB, packs ${config.box.defaults.packs.join(",")}, ` +
+					`max ${config.box.manager.maxRunning} running, ${config.box.manager.maxMemoryMiB} MiB budget)`,
 			);
 			console.log(`Session workspaces: ${config.box.workspaceRoot}`);
-			const secrets = config.box.secrets();
+			console.log(`Sandbox pack store: ${config.box.storeDir}`);
+			const secrets = config.box.manager.secrets();
 			if (secrets.length === 0) {
 				console.warn(
 					"Box git credentials: none — the agent cannot push from boxes. " +

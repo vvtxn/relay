@@ -256,7 +256,7 @@ export interface OpenSessionResponse {
 // Boxes
 // ---------------------------------------------------------------------------
 
-export type BoxProfileName = "tiny" | "small" | "medium";
+export type BoxProfileName = "tiny" | "small" | "medium" | "large";
 
 export type BoxLifecycleState = "provisioning" | "starting" | "ready" | "busy" | "paused" | "stopped" | "error";
 
