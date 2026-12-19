@@ -3389,6 +3389,191 @@ body {
 	color: var(--relay-code-inline, #b8b8b8);
 }
 
+/* First-run landing --------------------------------------------------- */
+
+/* Sits where recent activity would be. The orb is the same canvas signal
+ * sphere used in the hero, scaled up and given orbital rings that breathe
+ * against it, so the empty page reads as a signal waiting to be answered. */
+.landing {
+	display: flex;
+	align-items: center;
+	gap: clamp(1rem, 3vw, 2.25rem);
+	padding: clamp(1.25rem, 3vw, 2rem);
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 14px;
+	background:
+		radial-gradient(
+			circle at 12% 50%,
+			color-mix(in srgb, var(--relay-brand, #c0c0c0) 9%, transparent),
+			transparent 62%
+		),
+		var(--relay-surface, #101010);
+	animation: landing-in 0.6s ease-out both;
+}
+
+.landing-art {
+	position: relative;
+	flex-shrink: 0;
+	display: grid;
+	place-items: center;
+	width: clamp(150px, 26vw, 200px);
+	aspect-ratio: 1;
+}
+
+.landing-art .relay-orb {
+	position: relative;
+	width: 82%;
+	margin: 0;
+	animation: none;
+}
+
+/* Two thin rings turning in opposite directions around the sphere. */
+.landing-ring {
+	position: absolute;
+	inset: 0;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 50%;
+	border-top-color: color-mix(in srgb, var(--relay-brand, #c0c0c0) 55%, transparent);
+	border-right-color: color-mix(in srgb, var(--relay-brand, #c0c0c0) 22%, transparent);
+	animation: landing-spin 14s linear infinite;
+}
+
+.landing-ring.late {
+	inset: 11%;
+	border-top-color: color-mix(in srgb, var(--relay-mention, #8fd0d8) 45%, transparent);
+	border-left-color: transparent;
+	border-right-color: transparent;
+	animation-duration: 22s;
+	animation-direction: reverse;
+}
+
+@keyframes landing-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@keyframes landing-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.landing-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+	min-width: 0;
+}
+
+.landing-title {
+	margin: 0;
+	color: var(--relay-text, #f2f2f2);
+	font-size: 1rem;
+	font-weight: 700;
+	letter-spacing: 0.02em;
+}
+
+.landing-sub {
+	margin: 0;
+	max-width: 44ch;
+	color: var(--relay-text-dim, #808080);
+	font-size: 0.83rem;
+	line-height: 1.6;
+}
+
+.landing-steps {
+	list-style: none;
+	margin: 0.35rem 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+}
+
+.landing-step {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.6rem;
+	animation: landing-step-in 0.5s ease-out both;
+	animation-delay: calc(var(--step-index, 0) * 110ms + 180ms);
+}
+
+.landing-step-index {
+	flex-shrink: 0;
+	display: grid;
+	place-items: center;
+	width: 1.25rem;
+	height: 1.25rem;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 50%;
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.68rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
+.landing-step-body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.08rem;
+	min-width: 0;
+}
+
+.landing-step-title {
+	color: var(--relay-text-muted, #c0c0c0);
+	font-size: 0.79rem;
+	font-weight: 700;
+}
+
+.landing-step-copy {
+	color: var(--relay-text-faint, #606060);
+	font-size: 0.76rem;
+	line-height: 1.5;
+}
+
+@keyframes landing-step-in {
+	from {
+		opacity: 0;
+		transform: translateX(-4px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.landing,
+	.landing-step {
+		animation: none;
+	}
+
+	.landing-ring {
+		animation: none;
+	}
+}
+
+@media (max-width: 640px) {
+	.landing {
+		flex-direction: column;
+		text-align: center;
+	}
+
+	.landing-art {
+		width: 150px;
+	}
+
+	.landing-step {
+		text-align: left;
+	}
+}
+
 .overview-loading {
 	display: flex;
 	flex-direction: column;

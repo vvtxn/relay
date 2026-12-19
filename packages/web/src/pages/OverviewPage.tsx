@@ -435,11 +435,7 @@ function OverviewDashboard(props: {
 					fallback={
 						<Show
 							when={loading()}
-							fallback={
-								<p class="overview-empty">
-									No threads yet. Describe a task above to start your first one.
-								</p>
-							}
+							fallback={<FirstRunLanding hasWorkspaces={props.workspaces.length > 0} />}
 						>
 							<div class="overview-loading">
 								<div class="overview-loading-row" />
@@ -545,6 +541,61 @@ function OverviewDashboard(props: {
 				</Show>
 			</section>
 		</>
+	);
+}
+
+/**
+ * The first-run landing shown in place of recent activity when no thread
+ * exists yet. Stands on its own: a full-size signal orb, an invitation to
+ * start, and three short steps for what happens next.
+ */
+function FirstRunLanding(props: { hasWorkspaces: boolean }) {
+	const steps = [
+		{
+			key: "describe",
+			title: "Describe the task",
+			copy: "One sentence is enough — Relay asks if it needs detail.",
+		},
+		{
+			key: "scope",
+			title: "Pick a workspace",
+			copy: "The agent reads, edits, and runs commands inside that folder.",
+		},
+		{
+			key: "watch",
+			title: "Watch it run",
+			copy: "Every tool call, diff, and cost lands in the thread as it happens.",
+		},
+	];
+	return (
+		<div class="landing">
+			<div class="landing-art" aria-hidden="true">
+				<span class="landing-ring" />
+				<span class="landing-ring late" />
+				<RelayAnimation />
+			</div>
+			<div class="landing-copy">
+				<h2 class="landing-title">No threads yet</h2>
+				<p class="landing-sub">
+					{props.hasWorkspaces
+						? "Describe a task above and Relay will open your first thread in the chosen workspace."
+						: "Add a workspace below, then describe a task above to open your first thread."}
+				</p>
+				<ol class="landing-steps">
+					<For each={steps}>
+						{(step, index) => (
+							<li class="landing-step" style={{ "--step-index": String(index()) }}>
+								<span class="landing-step-index">{index() + 1}</span>
+								<span class="landing-step-body">
+									<span class="landing-step-title">{step.title}</span>
+									<span class="landing-step-copy">{step.copy}</span>
+								</span>
+							</li>
+						)}
+					</For>
+				</ol>
+			</div>
+		</div>
 	);
 }
 
