@@ -1,4 +1,4 @@
-import { resourcePresetFor, type SandboxResources } from "@vvtxn/sandbox";
+import { resourcePresetFor } from "@vvtxn/sandbox";
 import type { SandboxStatus } from "@vvtxn/sandbox/types.ts";
 import type { BoxSummary } from "@vvtxn/client/protocol.ts";
 
@@ -8,7 +8,7 @@ export function boxSummary(status: SandboxStatus): BoxSummary {
 		boxId: status.boxId,
 		state: status.state,
 		image: status.image,
-		profile: resourcePresetFor(status.resources) as BoxSummary["profile"],
+		profile: resourcePresetFor(status.resources),
 		cpus: status.resources.cpus,
 		memoryMiB: status.resources.memoryMiB,
 		rootDiskMiB: status.resources.rootDiskMiB,
@@ -18,8 +18,4 @@ export function boxSummary(status: SandboxStatus): BoxSummary {
 		...(status.error ? { error: status.error } : {}),
 		...(status.capacity ? { capacity: status.capacity } : {}),
 	};
-}
-
-export function boxProfileName(resources: SandboxResources) {
-	return resourcePresetFor(resources);
 }

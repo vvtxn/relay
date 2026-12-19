@@ -4,7 +4,6 @@ import {
 	RESOURCE_PRESETS,
 	defineBox,
 	isResourcePreset,
-	packSpecFor,
 	resourcePresetFor,
 	type ResourcePreset,
 	type SandboxDefinition,
@@ -192,7 +191,6 @@ export function buildRelayDefinition(
 	project: ProjectBoxConfig | null = null,
 ): { definition: SandboxDefinition; exclude: string[] } {
 	const packs = project?.packs ?? defaults.packs;
-	for (const pack of packs) packSpecFor(pack);
 	const resources = resolveResources(defaults, project);
 	const definition = defineBox({
 		name: "relay-box",
