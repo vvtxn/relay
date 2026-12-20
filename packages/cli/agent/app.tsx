@@ -217,7 +217,7 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 				running,
 				phase: running ? (live.phase ?? response.runPhase ?? "running") : null,
 				runId: running ? live.runId : null,
-				boxId: running ? (live.boxId ?? response.box?.boxId ?? null) : null,
+				boxId: running ? (live.boxId ?? response.remote?.box?.boxId ?? null) : null,
 				queuePosition: running ? live.queuePosition : null,
 				status: running ? (live.status.kind === "idle" ? { kind: "thinking" } : live.status) : { kind: "idle" },
 				cost: running ? Math.max(live.cost, response.cost) : response.cost,
@@ -225,8 +225,8 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 			syncStream(true);
 			branchName.value = response.branch;
 			modelSelection.value = response.header.model ?? null;
-			boxLabel.value = response.box
-				? `${response.box.image.replace(/^localhost\//, "")} · ${response.box.state}`
+			boxLabel.value = response.remote?.box
+				? `${response.remote.box.image.replace(/^localhost\//, "")} · ${response.remote.state}`
 				: "";
 			loadingSession.value = null;
 		} catch {
@@ -248,6 +248,11 @@ function App({ onQuit, initialSessionId, info }: AppProps) {
 				model: event.model,
 				...(event.contextTokens ? { contextTokens: event.contextTokens } : {}),
 			};
+		}
+		if (event.type === "remote_status") {
+			boxLabel.value = event.remote.box
+				? `${event.remote.box.image.replace(/^localhost\//, "")} · ${event.remote.state}`
+				: "";
 		}
 		if (event.type === "run_finished") void refreshSession();
 	};

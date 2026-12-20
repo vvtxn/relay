@@ -45,6 +45,7 @@ export function ensureSession(id: string, session: OpenSessionResponse): void {
 		tokens: session.tokens,
 		cost: session.cost,
 		running: session.running,
+		remote: session.remote ?? null,
 		phase: session.running ? (session.runPhase ?? "running") : null,
 		status: session.running ? { kind: "thinking" } : { kind: "idle" },
 	});

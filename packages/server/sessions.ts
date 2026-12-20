@@ -19,7 +19,6 @@ import type {
 	SessionListResponse,
 	WorkspacesResponse,
 } from "@vvtxn/client/protocol.ts";
-import { boxSummary } from "./box-summary.ts";
 import type { RequestServices } from "./services.ts";
 import { BadRequestError, error, ForbiddenError, json, NotFoundError, readJsonBody, requestUrl } from "./http.ts";
 import { resolveSelection } from "./llm.ts";
@@ -187,10 +186,7 @@ export function handleOpenSession(
 	return Effect.gen(function* () {
 		const handle = yield* openSessionHandle(services, sessionId);
 		services.runs.attachHandle(sessionId, handle, services.user.id);
-		const activeBoxId = services.runs.getActiveBoxId(sessionId);
-		const box = yield* (activeBoxId ? services.boxes.status(activeBoxId) : Effect.succeed(null)).pipe(
-			Effect.catchCause(() => Effect.succeed(null)),
-		);
+		const remote = services.boxes.enabled ? yield* services.remotes.status(sessionId) : null;
 		const projectCwd = handle.getHeader().cwd;
 		const workspace = services.workspaces.find({
 			sessionId,
@@ -210,7 +206,7 @@ export function handleOpenSession(
 			branch,
 			running: runPhase !== null,
 			...(runPhase ? { runPhase } : {}),
-			...(box ? { box: boxSummary(box) } : {}),
+			...(remote ? { remote } : {}),
 		} satisfies OpenSessionResponse);
 	});
 }

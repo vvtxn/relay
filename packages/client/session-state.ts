@@ -11,7 +11,7 @@
  */
 
 import { createUIToolCall, type UIMessage, type UIToolCall } from "@vvtxn/relay/core/display.ts";
-import type { RunPhase, ServerEvent } from "./protocol.ts";
+import type { RemoteSummary, RunPhase, ServerEvent } from "./protocol.ts";
 
 /** Agent activity shown by a client's status indicator. */
 export type SessionStatus =
@@ -40,6 +40,8 @@ export interface SessionStreamState {
 	runId: string | null;
 	/** Box leased by the active run, when known. */
 	boxId: string | null;
+	/** The thread's own remote, when boxes are enabled. */
+	remote: RemoteSummary | null;
 	/** Position in the box-acquisition queue. */
 	queuePosition: number | null;
 	/** Sticky model selection for this thread, when one is set. */
@@ -60,6 +62,7 @@ export const initialSessionStreamState: SessionStreamState = {
 	phase: null,
 	runId: null,
 	boxId: null,
+	remote: null,
 	queuePosition: null,
 	model: null,
 	tokens: 0,
@@ -180,6 +183,8 @@ export function applyServerEvent(state: SessionStreamState, event: ServerEvent):
 				cost: event.cost,
 				status: { kind: "thinking" },
 			};
+		case "remote_status":
+			return { ...state, remote: event.remote };
 		case "model_changed": {
 			const model = {
 				preset: event.preset,

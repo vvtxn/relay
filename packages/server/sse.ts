@@ -27,6 +27,10 @@ export function handleEvents(
 		// Catch-up snapshot for late subscribers
 		const snapshot = services.runs.getRunState(sessionId);
 		if (snapshot) preamble.push(encodeSSEFrame(snapshot));
+		if (services.boxes.enabled) {
+			const remote = yield* services.remotes.status(sessionId);
+			preamble.push(encodeSSEFrame({ type: "remote_status", remote }));
+		}
 
 		const live = services.runs.subscribeStream(sessionId).pipe(Stream.map((event) => encodeSSEFrame(event)));
 		// Heartbeats keep proxies and browsers from timing out the connection

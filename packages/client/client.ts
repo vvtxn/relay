@@ -14,6 +14,7 @@ import type {
 	ModelCatalogResponse,
 	ModelsResponse,
 	OpenSessionResponse,
+	RemoteResponse,
 	OAuthCompleteRequest,
 	OAuthCompleteResponse,
 	OAuthStartResponse,
@@ -198,6 +199,18 @@ export class RelayClient {
 
 	async listFiles(sessionId: string): Promise<FileListResponse> {
 		return await this.get(`/api/sessions/${sessionId}/files`);
+	}
+
+	async wakeRemote(sessionId: string): Promise<RemoteResponse> {
+		return await this.post(`/api/sessions/${encodeURIComponent(sessionId)}/remote/wake`, {});
+	}
+
+	async sleepRemote(sessionId: string): Promise<RemoteResponse> {
+		return await this.post(`/api/sessions/${encodeURIComponent(sessionId)}/remote/sleep`, {});
+	}
+
+	async stopRemote(sessionId: string): Promise<RemoteResponse> {
+		return await this.post(`/api/sessions/${encodeURIComponent(sessionId)}/remote/stop`, {});
 	}
 
 	async listBoxes(): Promise<BoxListResponse> {

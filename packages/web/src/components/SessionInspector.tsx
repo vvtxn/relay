@@ -1,7 +1,7 @@
 import { createMemo, For, type JSX, Show } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
-import type { BoxLifecycleState, BoxSummary, RunSummary } from "@vvtxn/client/protocol.ts";
-import { boxesQuery, runsQuery } from "#/api/queries.ts";
+import type { RemoteState, RemoteSummary, RunSummary } from "@vvtxn/client/protocol.ts";
+import { runsQuery } from "#/api/queries.ts";
 import { streamState } from "#/state/session.ts";
 import { openDiffPreview } from "#/state/diff-preview.ts";
 import { formatCost, formatTokens, runPhaseLabel } from "#/state/format.ts";
@@ -23,26 +23,24 @@ import { changedFiles, formatMiB, sessionRun } from "#/state/stats.ts";
  * AGENTS.md).
  */
 
-/** Box lifecycle → the single word the panel prints. */
-const BOX_STATE_LABEL: Record<BoxLifecycleState, string> = {
-	provisioning: "provisioning",
+/** Thread remote lifecycle → the single word the panel prints. */
+const REMOTE_STATE_LABEL: Record<RemoteState, string> = {
+	cold: "cold",
 	starting: "starting",
-	ready: "ready",
-	busy: "busy",
-	paused: "paused",
+	warm: "warm",
+	asleep: "asleep",
 	stopped: "stopped",
 	error: "error",
 };
 
 type Tone = "running" | "warning" | "error" | "idle";
 
-/** Which accent a lifecycle state takes; paused/stopped is not a failure. */
-function boxStateTone(state: BoxLifecycleState): Tone {
+/** Which accent a lifecycle state takes; asleep/stopped is not a failure. */
+function remoteStateTone(state: RemoteState): Tone {
 	switch (state) {
-		case "ready":
-		case "busy":
+		case "warm":
 			return "running";
-		case "paused":
+		case "asleep":
 		case "stopped":
 			return "warning";
 		case "error":
@@ -95,49 +93,73 @@ function Meter(props: { label: string; used: number; max: number; text: string }
 	);
 }
 
-function BoxSection(props: { box: BoxSummary | null; leased: boolean; pending: boolean }) {
-	const box = () => props.box;
+function BoxSection(props: { remote: RemoteSummary | null }) {
+	const remote = () => props.remote;
+	const box = () => remote()?.box ?? null;
+	const note = () => {
+		switch (remote()?.state) {
+			case "cold":
+				return "no remote yet — the first tool call starts one";
+			case "asleep":
+				return "paused — processes resume on the next tool call";
+			case "stopped":
+				return "cold — workspace and logs persist; processes do not";
+			case "starting":
+				return "provisioning the thread's box…";
+			default:
+				return null;
+		}
+	};
 	return (
-		<Section title="box">
-			<Show when={box()} fallback={<p class="inspector-note">{props.pending ? "loading…" : "none"}</p>}>
+		<Section title="remote">
+			<Show when={remote()} fallback={<p class="inspector-note">none</p>}>
 				{(current) => (
 					<>
 						<div class="inspector-line">
-							<StatusPill tone={boxStateTone(current().state)} label={BOX_STATE_LABEL[current().state]} />
-							<span class="inspector-line-meta">{current().profile}</span>
+							<StatusPill
+								tone={remoteStateTone(current().state)}
+								label={REMOTE_STATE_LABEL[current().state]}
+							/>
+							<Show when={box()}>
+								{(active) => <span class="inspector-line-meta">{active().profile}</span>}
+							</Show>
 						</div>
-						<Show when={!props.leased}>
-							<p class="inspector-note">last used box — none leased right now</p>
-						</Show>
-						<p class="inspector-note">
-							{current().cpus} vCPU · {formatMiB(current().memoryMiB)} ·{" "}
-							{formatMiB(current().rootDiskMiB)} disk
-						</p>
-						<Show when={current().capacity}>
-							{(capacity) => (
-								<div class="inspector-meters">
-									<Meter
-										label="cpu"
-										used={capacity().usedCpus}
-										max={capacity().maxCpus}
-										text={`${capacity().usedCpus} / ${capacity().maxCpus}`}
-									/>
-									<Meter
-										label="mem"
-										used={capacity().usedMemoryMiB}
-										max={capacity().maxMemoryMiB}
-										text={`${formatMiB(capacity().usedMemoryMiB)} / ${formatMiB(capacity().maxMemoryMiB)}`}
-									/>
-									<Meter
-										label="slots"
-										used={capacity().running}
-										max={capacity().maxRunning}
-										text={`${capacity().running} / ${capacity().maxRunning}`}
-									/>
-								</div>
+						<Show when={box()}>
+							{(active) => (
+								<>
+									<p class="inspector-note">
+										{active().boxId} · {active().cpus} vCPU · {formatMiB(active().memoryMiB)} ·{" "}
+										{formatMiB(active().rootDiskMiB)} disk
+									</p>
+									<Show when={active().capacity}>
+										{(capacity) => (
+											<div class="inspector-meters">
+												<Meter
+													label="cpu"
+													used={capacity().usedCpus}
+													max={capacity().maxCpus}
+													text={`${capacity().usedCpus} / ${capacity().maxCpus}`}
+												/>
+												<Meter
+													label="mem"
+													used={capacity().usedMemoryMiB}
+													max={capacity().maxMemoryMiB}
+													text={`${formatMiB(capacity().usedMemoryMiB)} / ${formatMiB(capacity().maxMemoryMiB)}`}
+												/>
+												<Meter
+													label="slots"
+													used={capacity().running}
+													max={capacity().maxRunning}
+													text={`${capacity().running} / ${capacity().maxRunning}`}
+												/>
+											</div>
+										)}
+									</Show>
+								</>
 							)}
 						</Show>
-						<Show when={current().error}>
+						<Show when={note()}>{(text) => <p class="inspector-note">{text()}</p>}</Show>
+						<Show when={current().error ?? box()?.error}>
 							{(error) => <p class="inspector-note inspector-error">{error()}</p>}
 						</Show>
 					</>
@@ -218,25 +240,13 @@ function RunSection(props: { run: RunSummary | null; queuePosition: number | nul
 
 export function SessionInspector(props: { sessionId: string; open: boolean }) {
 	// Poll only while the panel is open: a closed panel costs nothing.
-	const boxes = useQuery(() => boxesQuery(props.open));
 	const runs = useQuery(() => runsQuery(props.open));
 
 	// Never read `.data` while a first fetch is in flight: that would suspend the
 	// enclosing boundary and flash the boot screen on the session route.
-	const pool = createMemo(() => (boxes.isPending ? [] : (boxes.data ?? [])));
 	const runList = createMemo(() => (runs.isPending ? [] : (runs.data ?? [])));
 	const run = createMemo(() => sessionRun(props.sessionId, runList()));
-
-	/** The box this run leased, resolved against the pool for its capacity. */
-	const leased = createMemo(() => {
-		const id = streamState().boxId ?? run()?.boxId;
-		return id ? (pool().find((box) => box.boxId === id) ?? null) : null;
-	});
-	/** No lease (idle thread): the most recently used box, so it still shows where last it ran. */
-	const box = createMemo(() => {
-		if (leased()) return leased();
-		return [...pool()].sort((a, b) => (b.lastUsedAt > a.lastUsedAt ? 1 : -1))[0] ?? null;
-	});
+	const remote = createMemo(() => streamState().remote);
 
 	return (
 		<aside
@@ -272,7 +282,7 @@ export function SessionInspector(props: { sessionId: string; open: boolean }) {
 					</Section>
 
 					<ChangesSection />
-					<BoxSection box={box()} leased={leased() !== null} pending={boxes.isPending} />
+					<BoxSection remote={remote()} />
 				</div>
 			</div>
 		</aside>

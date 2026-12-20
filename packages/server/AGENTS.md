@@ -18,9 +18,13 @@ server/
 ├── http.ts          # json()/error() helpers, requestUrl, readJsonBody, HTTP error classes
 ├── sessions.ts      # /api/config, session CRUD, message submission, /api/runs
 ├── run.ts           # RunManager: one fiber per run, SSE fan-out, box/host execution
-├── sandbox.ts       # lazy BoxLease provider shared by bash/browser/future sandbox tools
+├── remotes.ts       # one logical remote per thread: pinned lease, idle sleep/stop, status
+├── remote-routes.ts # /api/sessions/:id/remote routes (status/wake/sleep/stop)
+├── sandbox.ts       # run-scoped provider over the thread's remote lease
 ├── box-tools.ts     # box bash executor + model-facing status/resize tool
-├── browser-tool.ts  # one-shot Playwright check inside a leased box
+├── jobs.ts          # durable background jobs (.relay/jobs logs, metadata, liveness)
+├── job-tools.ts     # model-facing jobs tool (start/list/logs/stop)
+├── browser-tool.ts  # one-shot Playwright check (actions/diagnostics/artifacts) in the remote
 ├── boxes.ts         # /api/boxes routes (create/list/resize/pause/resume/stop/rm)
 ├── box-summary.ts   # BoxStatus -> wire BoxSummary projection
 ├── cancel.ts        # /api/sessions/:id/cancel handler
@@ -41,8 +45,9 @@ server/
 ### Composition seam (`services.ts`)
 
 `serverLayer(config)` composes tagged services (`Config`, `UserStore`, `UserSettings`, `SessionStore`, `Boxes`,
-`Workspaces`, `Runs`) as Effect Layers; the SQL client is an untagged layer. Acquisition is sequential (config →
-database client → stores → boxes → workspaces → RunManager); only the settings store's `ready` is awaited, since the
+`Workspaces`, `Remotes`, `Runs`) as Effect Layers; the SQL client is an untagged layer. Acquisition is sequential
+(config → database client → stores → boxes → workspaces → remotes → RunManager); only the settings store's `ready` is
+awaited, since the
 whole schema arrives in one `SqliteMigrator` migration. `UserSettings` is built by
 `createUserSettingsStore`: the file backend or the encrypted database store. `createServices(config)` materializes
 the bundle once for `main.ts`, building the layers inside a `Scope` it owns and exposing `shutdown()` to close it. The
@@ -77,11 +82,16 @@ Owns active runs, one per session:
   handle, publishes `run_finished`, and releases the session when idle and unwatched
 - Runs publish a `run_status` phase (`preparing-workspace`, `queued`, `starting-box`, `running`) and the
   catch-up `run_state` snapshot carries the phase, box id, and queue position
-- With boxes enabled, a run owns a durable session workspace: a self-contained clone of the project. File tools run on
-  the host against it; `sandbox.ts` leases a box lazily on the first bash/browser call and pins that lease until the run
-  finalizer, so services and browser checks share one VM. A run with no sandbox tool never holds a box. The original
-  checkout is never modified; the agent commits and pushes to `main` from the workspace using git/gh (no pull requests),
-  after the user green-lights the push with proof of work shown in the session. The server mirrors the host's
+- With boxes enabled, a thread owns a durable session workspace: a self-contained clone of the project. File tools run
+  on the host against it; `remotes.ts` owns one logical remote per session and leases its box lazily on the first
+  sandbox tool call. The lease stays pinned across runs, so background servers, browser sessions, and debugger state
+  survive between messages; a run with no sandbox tool never holds a box. The remote lifecycle is `cold → starting →
+  warm → asleep → stopped` (plus `error`): sleep releases the lease and pauses the VM, stop releases it and stops the
+  VM (workspace and `.relay/jobs` logs persist; processes do not). Idle transitions follow
+  `RELAY_BOX_PAUSE_MS`/`RELAY_BOX_STOP_MS`; a queued acquire cold-stops idle warm remotes to free capacity. `@vvtxn/sandbox`
+  manifests record the owning `sessionId`, so a thread's box (including a live resize) is reused only by that thread.
+  The original checkout is never modified; the agent commits and pushes to `main` from the workspace using git/gh (no
+  pull requests), after the user green-lights the push with proof of work shown in the session. The server mirrors the host's
   `gh auth token` into the box's secret environment (the guest sees a placeholder
   substituted only for the allowed git host). The token is
   re-read per lease, so `gh auth login` applies without a restart, and `main.ts` warns at startup when no git
@@ -96,9 +106,11 @@ Owns active runs, one per session:
   diagnosis.
 - Each run registers a `delegate` subagent tool (relay core) with the read-only workspace tools, and builds a compact
   system prompt with the run's box/host context (`buildSystemPrompt`); subagent cost rides on the tool result's
-  `meta.cost` and is added to the session total. When the prepared box image is active, the prompt includes a one-line
-  browser-verification instruction; mechanics live in the `browser` tool description. The `browser` tool leases a box
-  through the same generic sandbox provider, sharing the run's pinned lease; it must never spawn a second sandbox.
+  `meta.cost` and is added to the session total. The prompt tells the agent to verify work in the thread's remote
+  (job logs, browser proof, diffs) and that sleep preserves processes while a cold stop does not. The `jobs` tool runs
+  background commands, stores metadata/logs in `.relay/jobs`, polls readiness from logs, and kills process groups; the
+  `browser` tool runs one-shot Playwright checks with interaction actions, console/failed-request diagnostics, and
+  screenshots/video artifacts. Both use the same remote lease through `sandbox.ts`; neither may spawn a second sandbox.
 - `subscribe`/`subscribeStream` register SSE consumers; `getRunState` serves the catch-up snapshot, and
   `listActive`/`GET /api/runs` expose owner-scoped run state to every client.
 - Each run resolves a model from the explicit per-message override, the session header's sticky `model`, or the
@@ -128,7 +140,7 @@ ids; `createServices` wires it to `workspaces.removeSessions` so pruned threads 
 Active runs are never removed.
 
 The per-session project cwd comes from the client (CLI sends its terminal cwd); the durable session workspace is
-created lazily under `RELAY_SESSION_WORKSPACE_ROOT` and mounted into the project's box pool. File tools are confined to
+created lazily under `RELAY_SESSION_WORKSPACE_ROOT`; its session box mounts the project workspace root and runs in the session's subdirectory. File tools are confined to
 that workspace; bash is not (documented in relay core AGENTS.md). The server reads
 `gh auth token` for the project's origin host, re-resolved on every lease so the box can push `main`;
 `RELAY_BOX_GITHUB_TOKEN` overrides it.
@@ -239,6 +251,10 @@ winner or retries on another free port. The server never chooses a random port i
 | `/api/sessions/:id/cancel`   | POST   | Abort active run                                      |
 | `/api/sessions/:id/events`   | GET    | SSE stream                                            |
 | `/api/sessions/:id/files`    | GET    | Project file listing                                  |
+| `/api/sessions/:id/remote`   | GET    | Thread remote lifecycle + box summary                 |
+| `/api/sessions/:id/remote/wake` | POST | Acquire/resume the thread's remote                    |
+| `/api/sessions/:id/remote/sleep` | POST | Release lease and pause the VM (processes survive)    |
+| `/api/sessions/:id/remote/stop` | POST | Release lease and stop the VM (cold)                  |
 | `/api/boxes`                 | GET    | List the caller's boxes + capacity                    |
 | `/api/boxes`                 | POST   | Create a standalone box (optional cwd/profile)        |
 | `/api/boxes/:id`             | GET    | Box status                                            |
@@ -249,8 +265,9 @@ winner or retries on another free port. The server never chooses a random port i
 | `/api/boxes/:id`             | DELETE | Remove the box                                        |
 
 Payload types live in `@vvtxn/client/protocol.ts` — never redeclare them here. Box routes are owner-checked through
-`ownedBox`; only the box owner may inspect or control it. `GET /api/sessions/:id` includes the active run's `box`
-summary when boxes are enabled.
+`ownedBox`; only the box owner may inspect or control it. `GET /api/sessions/:id` includes the thread's `remote`
+summary (lifecycle state + backing box) when boxes are enabled, and lifecycle transitions are published as
+`remote_status` SSE events.
 
 ## Environment
 

@@ -248,8 +248,8 @@ export interface OpenSessionResponse {
 	running: boolean;
 	/** Phase of the active run, when `running` is true. */
 	runPhase?: RunPhase;
-	/** The box leased by this session's active run, when boxes are enabled. */
-	box?: BoxSummary;
+	/** The thread's own remote box, when boxes are enabled. */
+	remote?: RemoteSummary;
 }
 
 // ---------------------------------------------------------------------------
@@ -259,6 +259,17 @@ export interface OpenSessionResponse {
 export type BoxProfileName = "tiny" | "small" | "medium" | "large";
 
 export type BoxLifecycleState = "provisioning" | "starting" | "ready" | "busy" | "paused" | "stopped" | "error";
+
+/** Thread-scoped remote lifecycle. `asleep` is a paused box; `stopped` is cold. */
+export type RemoteState = "cold" | "starting" | "warm" | "asleep" | "stopped" | "error";
+
+/** The remote execution environment owned by one thread. */
+export interface RemoteSummary {
+	state: RemoteState;
+	/** Box backing this thread's remote, when one has been allocated. */
+	box?: BoxSummary;
+	error?: string;
+}
 
 /** A managed execution box. Boxes are pooled per project and leased by runs. */
 export interface BoxSummary {
@@ -289,6 +300,10 @@ export interface BoxSummary {
 
 export interface BoxListResponse {
 	boxes: BoxSummary[];
+}
+
+export interface RemoteResponse {
+	remote: RemoteSummary;
 }
 
 export interface BoxResponse {
@@ -384,6 +399,7 @@ export type ServerEvent =
 	| { type: "tool_result"; id: string; result: ToolResult }
 	| { type: "message_complete"; usage?: Usage; tokens: number; cost: number }
 	| { type: "turn_complete" }
+	| { type: "remote_status"; remote: RemoteSummary }
 	| {
 			type: "model_changed";
 			preset: string;

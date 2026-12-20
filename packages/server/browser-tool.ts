@@ -91,6 +91,16 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifactsDir = path.join(process.cwd(), ".relay", "artifacts");
   fs.mkdirSync(artifactsDir, { recursive: true });
+  const artifacts = [];
+  const captureScreenshot = async (page) => {
+    const shotPath = path.join(artifactsDir, "browser-" + stamp + ".png");
+    await page.screenshot({ path: shotPath, fullPage: true });
+    artifacts.push({
+      name: "browser-" + stamp + ".png",
+      path: path.relative(process.cwd(), shotPath),
+      mime: "image/png",
+    });
+  };
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   let videoDir = null;
   const contextOptions = { viewport: { width: 1280, height: 800 } };
@@ -101,10 +111,31 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   const consoleErrors = [];
+  const failedRequests = [];
+  const pushUnique = (list, value, limit) => {
+    const text = String(value).slice(0, 500);
+    if (list.length < limit && !list.includes(text)) list.push(text);
+  };
   page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
+    if (message.type() === "error") pushUnique(consoleErrors, message.text(), 40);
   });
-  page.on("pageerror", (error) => consoleErrors.push("pageerror: " + error.message));
+  page.on("pageerror", (error) => pushUnique(consoleErrors, "pageerror: " + error.message, 40));
+  page.on("requestfailed", (request) => {
+    pushUnique(
+      failedRequests,
+      request.method() + " " + request.url() + " — " + (request.failure() ? request.failure().errorText : "failed"),
+      40,
+    );
+  });
+  page.on("response", (response) => {
+    if (response.status() >= 400) {
+      pushUnique(
+        failedRequests,
+        response.request().method() + " " + response.url() + " — HTTP " + response.status(),
+        40,
+      );
+    }
+  });
   let result = null;
   try {
     const response = await page.goto(config.url, {
@@ -113,6 +144,34 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
     });
     if (config.waitFor) await page.waitForSelector(config.waitFor, { timeout: config.timeoutMs });
     if (config.waitMs) await page.waitForTimeout(config.waitMs);
+    for (let index = 0; index < (config.actions || []).length; index++) {
+      const action = config.actions[index];
+      const timeout = config.timeoutMs;
+      try {
+        if (action.type === "click") {
+          await page.locator(action.selector).click({ timeout });
+        } else if (action.type === "fill") {
+          await page.locator(action.selector).fill(String(action.value ?? ""), { timeout });
+        } else if (action.type === "press") {
+          if (action.selector) await page.locator(action.selector).press(action.key, { timeout });
+          else await page.keyboard.press(action.key);
+        } else if (action.type === "select") {
+          await page.locator(action.selector).selectOption(String(action.value ?? ""), { timeout });
+        } else if (action.type === "check") {
+          await page.locator(action.selector).check({ timeout });
+        } else if (action.type === "waitFor") {
+          await page.locator(action.selector).waitFor({ state: "visible", timeout });
+        } else if (action.type === "waitMs") {
+          await page.waitForTimeout(Math.min(action.ms || 500, 60000));
+        } else {
+          throw new Error("unknown action type");
+        }
+      } catch (error) {
+        throw new Error(
+          "action " + (index + 1) + " (" + action.type + ") failed: " + (error && error.message ? error.message : error),
+        );
+      }
+    }
     let evaluated;
     if (config.evaluate) {
       evaluated = await page.evaluate((source) => eval(source), config.evaluate);
@@ -124,16 +183,7 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
         config.script,
       );
     }
-    const artifacts = [];
-    if (config.screenshot) {
-      const shotPath = path.join(artifactsDir, "browser-" + stamp + ".png");
-      await page.screenshot({ path: shotPath, fullPage: true });
-      artifacts.push({
-        name: "browser-" + stamp + ".png",
-        path: path.relative(process.cwd(), shotPath),
-        mime: "image/png",
-      });
-    }
+    if (config.screenshot) await captureScreenshot(page);
     const body = (await page.locator("body").innerText()).slice(0, ${MAX_BODY});
     result = {
       ok: true,
@@ -143,8 +193,22 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
       evaluated,
       scriptResult,
       consoleErrors,
+      failedRequests,
       body,
-      artifacts,
+    };
+  } catch (error) {
+    if (config.screenshot) {
+      try {
+        await captureScreenshot(page);
+      } catch {
+        // The page may not be usable; keep the original failure.
+      }
+    }
+    result = {
+      ok: false,
+      error: String(error && error.stack ? error.stack : error),
+      consoleErrors,
+      failedRequests,
     };
   } finally {
     await page.close().catch(() => {});
@@ -153,10 +217,11 @@ function finalizeVideo(videoDir, artifactsDir, stamp) {
     await browser.close().catch(() => {});
     if (videoDir) {
       const video = finalizeVideo(videoDir, artifactsDir, stamp);
-      if (video && result) result.artifacts.push(video);
+      if (video) artifacts.push(video);
       fs.rmSync(videoDir, { recursive: true, force: true });
     }
   }
+  if (result) result.artifacts = artifacts;
   console.log(JSON.stringify(result));
 })().catch((error) => {
   console.log(JSON.stringify({ ok: false, error: String(error && error.stack ? error.stack : error) }));
@@ -174,6 +239,15 @@ interface BrowserInput {
 	script?: unknown;
 	screenshot?: unknown;
 	video?: unknown;
+	actions?: unknown;
+}
+
+interface BrowserAction {
+	type: "click" | "fill" | "press" | "select" | "check" | "waitFor" | "waitMs";
+	selector?: string;
+	value?: string;
+	key?: string;
+	ms?: number;
 }
 
 interface BrowserArtifact {
@@ -192,10 +266,17 @@ type BrowserResult =
 			evaluated?: unknown;
 			scriptResult?: unknown;
 			consoleErrors: string[];
+			failedRequests: string[];
 			body: string;
 			artifacts?: BrowserArtifact[];
 	  }
-	| { ok: false; error: string };
+	| {
+			ok: false;
+			error: string;
+			consoleErrors?: string[];
+			failedRequests?: string[];
+			artifacts?: BrowserArtifact[];
+	  };
 
 function optionalString(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim() ? value : undefined;
@@ -204,6 +285,38 @@ function optionalString(value: unknown): string | undefined {
 function optionalNumber(value: unknown, fallback: number, max: number): number {
 	if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
 	return Math.min(Math.floor(value), max);
+}
+
+function optionalText(value: unknown): string | undefined {
+	return typeof value === "string" ? value : undefined;
+}
+
+const ACTION_TYPES = new Set(["click", "fill", "press", "select", "check", "waitFor", "waitMs"]);
+
+function parseActions(raw: unknown): BrowserAction[] {
+	if (!Array.isArray(raw)) return [];
+	const actions: BrowserAction[] = [];
+	for (const entry of raw.slice(0, 50)) {
+		if (!entry || typeof entry !== "object") continue;
+		const value = entry as Record<string, unknown>;
+		if (typeof value.type !== "string" || !ACTION_TYPES.has(value.type)) continue;
+		const selector = optionalString(value.selector);
+		const text = optionalText(value.value);
+		const key = optionalString(value.key);
+		const ms =
+			typeof value.ms === "number" && Number.isFinite(value.ms) && value.ms > 0
+				? Math.min(Math.floor(value.ms), 60_000)
+				: undefined;
+		const action: BrowserAction = {
+			type: value.type as BrowserAction["type"],
+			...(selector !== undefined ? { selector } : {}),
+			...(text !== undefined ? { value: text } : {}),
+			...(key !== undefined ? { key } : {}),
+			...(ms !== undefined ? { ms } : {}),
+		};
+		actions.push(action);
+	}
+	return actions;
 }
 
 /**
@@ -232,12 +345,26 @@ async function collectArtifact(workspaceRoot: string, raw: unknown): Promise<Att
 	};
 }
 
+function appendDiagnostics(lines: string[], result: { consoleErrors?: string[]; failedRequests?: string[] }): void {
+	if (result.consoleErrors && result.consoleErrors.length > 0) {
+		lines.push(`Console errors:\n${result.consoleErrors.join("\n")}`);
+	}
+	if (result.failedRequests && result.failedRequests.length > 0) {
+		lines.push(`Failed requests:\n${result.failedRequests.join("\n")}`);
+	}
+}
+
 export function createBrowserTool(provider: SandboxProvider): Tool {
 	return {
 		definition: {
 			name: "browser",
 			description:
-				"Run a one-shot Playwright check inside the current managed box. Navigate a URL, optionally wait for a selector, evaluate a DOM expression, or run an inline async script. Use this for rendered UI verification; do not create probe .mjs files or install browsers. A full-page screenshot is captured by default and returned as a chat artifact; pass video: true to record the interaction instead.",
+				"Run a one-shot Playwright check inside the thread's remote. Navigate a URL, run interactions " +
+				"(actions: click, fill, press, select, check, waitFor, waitMs), wait for a selector, evaluate a DOM " +
+				"expression, or run an inline async script. Use this for rendered UI verification; do not create probe " +
+				".mjs files or install browsers. Console errors and failed HTTP requests are reported. A full-page " +
+				"screenshot is captured by default (also on failure) and returned as a chat artifact; pass video: true " +
+				"to record the interaction instead.",
 			parameters: {
 				type: "object",
 				properties: {
@@ -252,7 +379,7 @@ export function createBrowserTool(provider: SandboxProvider): Tool {
 					},
 					waitFor: {
 						type: "string",
-						description: "Optional CSS selector to wait for before evaluating.",
+						description: "Optional CSS selector to wait for before actions/evaluating.",
 					},
 					waitMs: {
 						type: "number",
@@ -260,7 +387,26 @@ export function createBrowserTool(provider: SandboxProvider): Tool {
 					},
 					timeoutMs: {
 						type: "number",
-						description: "Navigation/selector timeout in milliseconds (default 30000).",
+						description: "Navigation/selector/action timeout in milliseconds (default 30000).",
+					},
+					actions: {
+						type: "array",
+						description: "Optional interaction steps run in order before evaluate/script.",
+						items: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["click", "fill", "press", "select", "check", "waitFor", "waitMs"],
+								},
+								selector: { type: "string" },
+								value: { type: "string" },
+								key: { type: "string" },
+								ms: { type: "number" },
+							},
+							required: ["type"],
+							additionalProperties: false,
+						},
 					},
 					evaluate: {
 						type: "string",
@@ -306,6 +452,7 @@ export function createBrowserTool(provider: SandboxProvider): Tool {
 					waitFor: optionalString(value.waitFor),
 					waitMs: optionalNumber(value.waitMs, 500, 60_000),
 					timeoutMs: optionalNumber(value.timeoutMs, 30_000, 300_000),
+					actions: parseActions(value.actions),
 					evaluate: optionalString(value.evaluate),
 					script: optionalString(value.script),
 					screenshot: value.screenshot !== false,
@@ -344,15 +491,28 @@ export function createBrowserTool(provider: SandboxProvider): Tool {
 						isError: true,
 					};
 				}
-				if (!parsedResult.ok) {
-					return { content: `Browser check failed: ${parsedResult.error}`, isError: true };
-				}
 				const artifacts: AttachmentRef[] = [];
 				for (const raw of parsedResult.artifacts ?? []) {
 					const artifact = yield* attempt(() => collectArtifact(provider.workspace.hostPath, raw)).pipe(
 						Effect.catchCause(() => Effect.succeed(null)),
 					);
 					if (artifact) artifacts.push(artifact);
+				}
+				const artifactLines =
+					artifacts.length > 0
+						? [
+								`Artifacts:\n${artifacts.map((artifact) => `- ${artifact.name} (${artifact.mime})`).join("\n")}`,
+							]
+						: [];
+				if (!parsedResult.ok) {
+					const lines = [`Browser check failed: ${parsedResult.error}`];
+					appendDiagnostics(lines, parsedResult);
+					lines.push(...artifactLines);
+					return {
+						content: lines.join("\n\n"),
+						isError: true,
+						...(artifacts.length > 0 ? { meta: { artifacts } } : {}),
+					};
 				}
 				const lines = [
 					`Status: ${parsedResult.status ?? "(no response)"}`,
@@ -365,15 +525,9 @@ export function createBrowserTool(provider: SandboxProvider): Tool {
 				if (parsedResult.scriptResult !== undefined) {
 					lines.push(`Script result: ${JSON.stringify(parsedResult.scriptResult)}`);
 				}
-				if (parsedResult.consoleErrors.length > 0) {
-					lines.push(`Console errors:\n${parsedResult.consoleErrors.join("\n")}`);
-				}
+				appendDiagnostics(lines, parsedResult);
 				if (parsedResult.body) lines.push(`Body:\n${parsedResult.body}`);
-				if (artifacts.length > 0) {
-					lines.push(
-						`Artifacts:\n${artifacts.map((artifact) => `- ${artifact.name} (${artifact.mime})`).join("\n")}`,
-					);
-				}
+				lines.push(...artifactLines);
 				return {
 					content: lines.join("\n\n"),
 					...(artifacts.length > 0 ? { meta: { artifacts } } : {}),

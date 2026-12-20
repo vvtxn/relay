@@ -31,6 +31,7 @@ import { removeSessionArtifacts } from "./artifact-store.ts";
 import { createRunLlm } from "./llm.ts";
 import { refreshOAuthCredential } from "./oauth.ts";
 import { RunManager } from "./run.ts";
+import { RemoteManager } from "./remotes.ts";
 
 /**
  * Long-lived services shared by every route handler.
@@ -51,6 +52,8 @@ export interface ServerServices {
 	/** The single local identity every request resolves to. */
 	localUser: AuthenticatedUser;
 	boxes: SandboxManager;
+	/** One logical remote (box) per thread, kept warm across runs. */
+	remotes: RemoteManager;
 	/** Releases every layer resource (the database connection, box leases). */
 	shutdown: () => Promise<void>;
 }
@@ -70,6 +73,7 @@ export class UserSettings extends Context.Service<UserSettings, UserSettingsStor
 export class SessionStore extends Context.Service<SessionStore, DatabaseSessionStore>()("relay/server/SessionStore") {}
 export class Runs extends Context.Service<Runs, RunManager>()("relay/server/Runs") {}
 export class Workspaces extends Context.Service<Workspaces, WorkspaceManager>()("relay/server/Workspaces") {}
+export class Remotes extends Context.Service<Remotes, RemoteManager>()("relay/server/Remotes") {}
 
 // ---------------------------------------------------------------------------
 // Layers
@@ -173,6 +177,7 @@ const runsLayer = Layer.effect(
 		const userSettings = yield* UserSettings;
 		const sessionStore = yield* SessionStore;
 		const boxes = yield* Boxes;
+		const remotes = yield* Remotes;
 		const workspaces = yield* Workspaces;
 		/** Coalesce refreshes so concurrent runs rotate one refresh token once. */
 		const refreshes = new Map<string, Promise<OAuthCredential>>();
@@ -231,6 +236,7 @@ const runsLayer = Layer.effect(
 			config,
 			llmFor,
 			boxes,
+			remotes,
 			workspaces,
 			recordUsage: (ownerId, preset, model, delta) => sessionStore.recordUsage(ownerId, preset, model, delta),
 		});
@@ -295,12 +301,23 @@ const boxesLayer = (config: ServerConfig) =>
 		}),
 	);
 
+/** Thread-scoped remotes: one logical box per session, kept warm across runs. */
+const remotesLayer = Layer.effect(
+	Remotes,
+	Effect.gen(function* () {
+		const config = yield* Config;
+		const boxes = yield* Boxes;
+		return new RemoteManager({ config, boxes });
+	}),
+);
+
 export const serverLayer = (config: ServerConfig) => {
 	const base = database.pipe(Layer.provideMerge(configLayer(config)));
 	const stores = storesLayer.pipe(Layer.provideMerge(base));
 	const boxes = boxesLayer(config).pipe(Layer.provideMerge(stores));
 	const workspaces = workspacesLayer.pipe(Layer.provideMerge(boxes));
-	return runsLayer.pipe(Layer.provideMerge(workspaces));
+	const remotes = remotesLayer.pipe(Layer.provideMerge(workspaces));
+	return runsLayer.pipe(Layer.provideMerge(remotes));
 };
 
 /**
@@ -320,12 +337,18 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 			const runs = yield* Runs;
 			const workspaces = yield* Workspaces;
 			const boxes = yield* Boxes;
+			const remotes = yield* Remotes;
 			// Pruning happens inside the session store's write batch; drop the
 			// affected session workspaces asynchronously. A session with an
 			// active run is never removed.
 			sessionStore.onPruned = (sessionIds) => {
 				const removable = new Set(sessionIds.filter((sessionId) => !runs.isRunning(sessionId)));
 				for (const sessionId of sessionIds) removeSessionArtifacts(serverConfig.dataDir, sessionId);
+				for (const sessionId of sessionIds) {
+					void Effect.runPromise(remotes.forget(sessionId)).catch((error: unknown) => {
+						console.warn("relay remote: could not release pruned session:", error);
+					});
+				}
 				if (removable.size > 0) {
 					void Effect.runPromise(workspaces.removeSessions(removable)).catch((error: unknown) => {
 						console.warn("relay workspace: could not remove pruned sessions:", error);
@@ -344,6 +367,7 @@ export async function createServices(config: ServerConfig): Promise<ServerServic
 				workspaces,
 				localUser,
 				boxes,
+				remotes,
 			};
 		}).pipe(Effect.provide(context)),
 	);

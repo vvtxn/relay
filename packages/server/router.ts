@@ -48,6 +48,7 @@ import { handleEvents } from "./sse.ts";
 import { handleListFiles } from "./files.ts";
 import { handleGetArtifact, handleUploadAttachment } from "./artifacts.ts";
 import { handleCancel } from "./cancel.ts";
+import { handleGetRemote, handleSleepRemote, handleStopRemote, handleWakeRemote } from "./remote-routes.ts";
 import {
 	handleRegisterWorkspace,
 	handleUnregisterWorkspace,
@@ -389,6 +390,26 @@ export function createAppLayer(services: ServerServices) {
 				"GET",
 				"/api/sessions/:id/files",
 				respond(authenticated(services, (rs) => withSessionId((id) => handleListFiles(rs, id)))),
+			);
+			yield* router.add(
+				"GET",
+				"/api/sessions/:id/remote",
+				respond(authenticated(services, (rs) => withSessionId((id) => handleGetRemote(rs, id)))),
+			);
+			yield* router.add(
+				"POST",
+				"/api/sessions/:id/remote/wake",
+				respond(authenticated(services, (rs) => withSessionId((id) => handleWakeRemote(rs, id)))),
+			);
+			yield* router.add(
+				"POST",
+				"/api/sessions/:id/remote/sleep",
+				respond(authenticated(services, (rs) => withSessionId((id) => handleSleepRemote(rs, id)))),
+			);
+			yield* router.add(
+				"POST",
+				"/api/sessions/:id/remote/stop",
+				respond(authenticated(services, (rs) => withSessionId((id) => handleStopRemote(rs, id)))),
 			);
 			yield* router.add(
 				"POST",

@@ -67,10 +67,13 @@ function workspaceSection(box: BuildSystemPromptOptions["box"], host: boolean | 
 	if (box) {
 		return `## Workspace
 
-You are working in a durable clone of the user's project. File tools edit the clone; bash and browser run in an
-isolated box, so the user's checkout is untouched. Commit and push from the workspace when the task calls for it.
-For UI changes, verify the rendered result with the browser before reporting done, and include a screenshot or recording
-as proof.`;
+You are working in a durable clone of the user's project. File tools edit the clone; bash, background jobs, and
+browser run in the thread's own isolated remote box, so the user's checkout is untouched. Commit and push from the
+workspace when the task calls for it. The remote stays warm between messages: sleeping pauses it and preserves running
+processes, while a cold stop loses processes (the workspace and .relay/jobs logs persist). Use the jobs tool for dev
+servers, watchers, and long-running commands, and poll its logs instead of fixed sleeps. Verify the work before reporting
+done: use the browser tool for UI changes and include screenshots or recordings as proof; for non-UI work, cite test
+output, logs, or diffs.`;
 	}
 	if (host) {
 		return `## Workspace

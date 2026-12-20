@@ -4,8 +4,6 @@ import { resourcePresetFor, type SandboxDefinition } from "@vvtxn/sandbox";
 import type { SandboxManager } from "@vvtxn/sandbox/types.ts";
 import { DisabledSandboxManager } from "@vvtxn/sandbox/manager.ts";
 import type { WorkspaceManager } from "./workspaces/workspaces.ts";
-import { projectWorkspaceRoot } from "./workspaces/workspaces.ts";
-import { resolveProjectBox } from "./box-config.ts";
 import {
 	createDelegateTool,
 	createSkillTool,
@@ -31,8 +29,10 @@ import type { LlmModelSelection } from "@vvtxn/relay/core/llm-presets.ts";
 import type { ServerConfig } from "./config.ts";
 import { createBoxBashTool, createBoxTool } from "./box-tools.ts";
 import { createBrowserTool } from "./browser-tool.ts";
+import { createJobsTool } from "./job-tools.ts";
 import { loadUploadImage, MAX_MODEL_IMAGES } from "./artifact-store.ts";
-import { createSandboxProvider, type RunWorkspace, type SandboxProvider } from "./sandbox.ts";
+import { createSandboxProvider, type SandboxProvider } from "./sandbox.ts";
+import { resolveRemoteTarget, type RemoteManager } from "./remotes.ts";
 import { invalidateProjectFiles, toolMutatesFiles } from "./file-cache.ts";
 import type { RunLlm } from "./llm.ts";
 
@@ -107,6 +107,7 @@ export class RunManager {
 	private readonly config: ServerConfig;
 	private readonly llmFor: (ownerId: string, override: LlmModelSelection | null) => Effect.Effect<RunLlm, StoreError>;
 	private readonly boxes: SandboxManager;
+	private readonly remotes: RemoteManager;
 	private readonly workspaces: WorkspaceManager;
 	private readonly usageRecorder:
 		| ((ownerId: string, preset: string, model: string, delta: UsageDelta) => Effect.Effect<void, StoreError>)
@@ -118,6 +119,7 @@ export class RunManager {
 		config: ServerConfig;
 		llmFor: (ownerId: string, override: LlmModelSelection | null) => Effect.Effect<RunLlm, StoreError>;
 		boxes?: SandboxManager;
+		remotes: RemoteManager;
 		workspaces: WorkspaceManager;
 		/** Adds a model call's tokens to the owner's usage totals; omitted disables recording. */
 		recordUsage?: (
@@ -130,8 +132,12 @@ export class RunManager {
 		this.config = options.config;
 		this.llmFor = options.llmFor;
 		this.boxes = options.boxes ?? new DisabledSandboxManager();
+		this.remotes = options.remotes;
 		this.workspaces = options.workspaces;
 		this.usageRecorder = options.recordUsage;
+		this.remotes.onChange((sessionId, remote) => {
+			this.publish(sessionId, { type: "remote_status", remote });
+		});
 	}
 
 	isRunning(sessionId: string): boolean {
@@ -377,6 +383,7 @@ export class RunManager {
 			),
 		);
 		session.run = { runId, startedAt, ref, fiber, abort };
+		this.remotes.setRunActive(sessionId, true);
 		this.publish(sessionId, { type: "run_status", runId, phase: "preparing-workspace" });
 	}
 
@@ -393,6 +400,7 @@ export class RunManager {
 		const config = this.config;
 		const llmFor = this.llmFor;
 		const boxes = this.boxes;
+		const remotes = this.remotes;
 		const workspaces = this.workspaces;
 		const getSession = () => this.sessions.get(sessionId);
 		const publish = (event: ServerEvent): void => this.publish(sessionId, event);
@@ -480,39 +488,25 @@ export class RunManager {
 			let sandbox: SandboxProvider | null = null;
 
 			if (boxes.enabled) {
-				const project = yield* attempt(() => validateWorkspacePath(storedCwd, config.workspaceRoots));
-				if (!project.ok) {
-					return yield* Effect.fail(new Error(`Workspace "${storedCwd}" is not usable: ${project.message}`));
-				}
-				const resolved = yield* attempt(() => resolveProjectBox(project.path, config.box.defaults));
-				boxDefinition = resolved.definition;
-				const workspace = yield* workspaces.ensure({
-					sessionId,
-					ownerId,
-					projectCwd: project.path,
-					exclude: resolved.exclude,
-				});
-				const runWorkspace: RunWorkspace = {
-					hostPath: workspace.hostPath,
-					execPath: workspace.execPath,
-				};
+				const target = yield* resolveRemoteTarget(
+					{ config, workspaces },
+					{
+						sessionId,
+						ownerId,
+						projectCwd: storedCwd,
+					},
+				);
+				boxDefinition = target.definition;
 				sandbox = createSandboxProvider({
-					boxes,
-					definition: resolved.definition,
+					remotes,
+					target,
 					runId,
 					sessionId,
-					ownerId,
-					scope: project.path,
-					workspace: runWorkspace,
-					mounts: {
-						workspace: projectWorkspaceRoot(config.box.workspaceRoot, ownerId, project.path),
-						cache: config.box.cacheDir,
-					},
 					signal: abort.signal,
 					onPhase: setPhase,
 				});
-				cwd = workspace.hostPath;
-				projectRoot = project.path;
+				cwd = target.workspace.hostPath;
+				projectRoot = target.scope;
 			} else {
 				const workspace = yield* attempt(() => validateWorkspacePath(storedCwd, config.workspaceRoots));
 				if (!workspace.ok) {
@@ -597,6 +591,7 @@ export class RunManager {
 					sandbox && boxDefinition
 						? [
 								createBoxTool(boxes, sandbox),
+								createJobsTool(sandbox),
 								...(boxDefinition.packs.includes("browser") ? [createBrowserTool(sandbox)] : []),
 							]
 						: [];
@@ -846,6 +841,7 @@ export class RunManager {
 		const getSession = () => this.sessions.get(sessionId);
 		const publish = (event: ServerEvent): void => this.publish(sessionId, event);
 		const release = (): void => this.releaseIfIdle(sessionId);
+		const remotes = this.remotes;
 		return Effect.gen(function* () {
 			const session = getSession();
 			if (!session) return;
@@ -858,7 +854,14 @@ export class RunManager {
 			}
 			publish({ type: "run_finished", reason });
 			release();
-		}).pipe(Effect.uninterruptible);
+		}).pipe(
+			Effect.ensuring(
+				Effect.sync(() => {
+					remotes.setRunActive(sessionId, false);
+				}),
+			),
+			Effect.uninterruptible,
+		);
 	}
 
 	/**
