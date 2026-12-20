@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import type { SandboxError } from "@vvtxn/sandbox/errors.ts";
 import { Jobs, type JobSnapshot } from "./jobs.ts";
 import type { SandboxProvider } from "./sandbox.ts";
 import type { Tool, ToolResult } from "@vvtxn/relay/core/tools/types.ts";
@@ -11,6 +12,13 @@ function describeJob(job: JobSnapshot): string {
 
 function failure(message: string): ToolResult {
 	return { content: message, isError: true };
+}
+
+function attemptJob<T>(effect: Effect.Effect<T, SandboxError>) {
+	return effect.pipe(
+		Effect.map((result) => ({ ok: true as const, result })),
+		Effect.catchTag("SandboxError", (error) => Effect.succeed({ ok: false as const, message: error.message })),
+	);
 }
 
 /**
@@ -70,18 +78,11 @@ export function createJobsTool(provider: SandboxProvider): Tool {
 					tail?: unknown;
 				};
 				const action = typeof value.action === "string" ? value.action : "";
-				const run = <T>(effect: Effect.Effect<T, import("@vvtxn/sandbox/errors.ts").SandboxError>) =>
-					effect.pipe(
-						Effect.map((result) => ({ ok: true as const, result })),
-						Effect.catchTag("SandboxError", (error) =>
-							Effect.succeed({ ok: false as const, message: error.message }),
-						),
-					);
 				if (action === "start") {
 					if (typeof value.command !== "string" || !value.command.trim()) {
 						return failure("The start action needs a non-empty command.");
 					}
-					const outcome = yield* run(
+					const outcome = yield* attemptJob(
 						jobs.start({
 							command: value.command,
 							...(typeof value.name === "string" && value.name.trim() ? { name: value.name } : {}),
@@ -99,7 +100,7 @@ export function createJobsTool(provider: SandboxProvider): Tool {
 					};
 				}
 				if (action === "list") {
-					const outcome = yield* run(jobs.list());
+					const outcome = yield* attemptJob(jobs.list());
 					if (!outcome.ok) return failure(outcome.message);
 					if (outcome.result.length === 0) return { content: "No background jobs." };
 					const lines = ["Jobs (oldest first):", ...outcome.result.map((job) => `- ${describeJob(job)}`)];
@@ -112,7 +113,7 @@ export function createJobsTool(provider: SandboxProvider): Tool {
 						typeof value.tail === "number" && Number.isFinite(value.tail) && value.tail > 0
 							? Math.min(Math.floor(value.tail), 2000)
 							: 200;
-					const outcome = yield* run(jobs.logs(id, { tail }));
+					const outcome = yield* attemptJob(jobs.logs(id, { tail }));
 					if (!outcome.ok) return failure(outcome.message);
 					const { job, text, truncated } = outcome.result;
 					const header = `${describeJob(job)}`;
@@ -124,7 +125,7 @@ export function createJobsTool(provider: SandboxProvider): Tool {
 				if (action === "stop") {
 					const id = typeof value.id === "string" ? value.id.trim() : "";
 					if (!id) return failure("The stop action needs a job id.");
-					const outcome = yield* run(jobs.stop(id));
+					const outcome = yield* attemptJob(jobs.stop(id));
 					if (!outcome.ok) return failure(outcome.message);
 					return { content: `Stopped ${id}.\n${describeJob(outcome.result)}` };
 				}

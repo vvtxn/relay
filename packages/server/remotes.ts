@@ -27,15 +27,14 @@ export interface RemoteTarget {
 	mounts: Record<string, string>;
 }
 
-export interface RemoteHooks {
+interface RemoteAcquireOptions {
+	runId?: string;
+	signal?: AbortSignal;
 	onPhase?: (phase: RunPhase, info?: { boxId?: string; queuePosition?: number }) => void;
 }
 
 interface RemoteRecord {
 	sessionId: string;
-	ownerId: string;
-	scope: string;
-	target: RemoteTarget | null;
 	lease: SandboxLease | null;
 	boxId: string | null;
 	state: RemoteState;
@@ -124,27 +123,15 @@ export class RemoteManager {
 	 */
 	withLease<T>(
 		target: RemoteTarget,
-		options: { runId?: string; signal?: AbortSignal; hooks?: RemoteHooks },
+		options: RemoteAcquireOptions,
 		fn: (lease: SandboxLease) => Effect.Effect<T, SandboxError>,
 	): Effect.Effect<T, SandboxError> {
-		const ensureLease = (
-			target: RemoteTarget,
-			options: { runId?: string; signal?: AbortSignal; hooks?: RemoteHooks },
-		) => this.ensureLease(target, options);
-		return Effect.gen(function* () {
-			const lease = yield* ensureLease(target, options);
-			return yield* fn(lease);
-		});
+		return this.ensureLease(target, options).pipe(Effect.flatMap((lease) => fn(lease)));
 	}
 
 	/** Proactively acquire/resume the thread's remote. */
 	wake(target: RemoteTarget): Effect.Effect<RemoteSummary, SandboxError> {
-		const ensureLease = (target: RemoteTarget) => this.ensureLease(target, {});
-		const status = (sessionId: string) => this.status(sessionId);
-		return Effect.gen(function* () {
-			yield* ensureLease(target);
-			return yield* status(target.sessionId);
-		});
+		return this.ensureLease(target, {}).pipe(Effect.flatMap(() => this.status(target.sessionId)));
 	}
 
 	/** Release the pinned lease and pause the VM (best-effort in-memory sleep). */
@@ -155,25 +142,14 @@ export class RemoteManager {
 		const clearIdleTimer = (record: RemoteRecord) => this.clearIdleTimer(record);
 		const detectState = (record: RemoteRecord) => this.detectState(record);
 		const emit = (sessionId: string) => this.emit(sessionId);
+		const releaseLease = (record: RemoteRecord) => this.releaseLease(record);
 		return this.withSessionLock(sessionId, () =>
 			Effect.gen(function* () {
 				const record = records.get(sessionId);
 				if (!record || !record.boxId) return yield* status(sessionId);
 				const boxId = record.boxId;
 				clearIdleTimer(record);
-				const lease = record.lease;
-				record.lease = null;
-				if (lease) {
-					yield* lease.release().pipe(
-						Effect.catchCause((cause) =>
-							Effect.sync(() => {
-								console.warn(
-									`relay remote ${sessionId}: could not release the lease for ${boxId}: ${causeMessage(cause)}`,
-								);
-							}),
-						),
-					);
-				}
+				yield* releaseLease(record);
 				record.state = "asleep";
 				yield* boxes.pause(boxId).pipe(
 					Effect.catchCause((cause) =>
@@ -197,25 +173,14 @@ export class RemoteManager {
 		const status = (sessionId: string) => this.status(sessionId);
 		const clearIdleTimer = (record: RemoteRecord) => this.clearIdleTimer(record);
 		const emit = (sessionId: string) => this.emit(sessionId);
+		const releaseLease = (record: RemoteRecord) => this.releaseLease(record);
 		return this.withSessionLock(sessionId, () =>
 			Effect.gen(function* () {
 				const record = records.get(sessionId);
 				if (!record || !record.boxId) return yield* status(sessionId);
 				const boxId = record.boxId;
 				clearIdleTimer(record);
-				const lease = record.lease;
-				record.lease = null;
-				if (lease) {
-					yield* lease.release().pipe(
-						Effect.catchCause((cause) =>
-							Effect.sync(() => {
-								console.warn(
-									`relay remote ${sessionId}: could not release the lease for ${boxId}: ${causeMessage(cause)}`,
-								);
-							}),
-						),
-					);
-				}
+				yield* releaseLease(record);
 				record.state = "stopped";
 				record.error = null;
 				yield* boxes.stop(boxId).pipe(
@@ -262,25 +227,24 @@ export class RemoteManager {
 
 	/** Current lifecycle + backing box (cold when the thread has no remote yet). */
 	status(sessionId: string): Effect.Effect<RemoteSummary> {
-		const records = this.records;
-		const boxSnapshot = (record: RemoteRecord) => this.boxSnapshot(record);
-		return Effect.gen(function* () {
-			const record = records.get(sessionId);
-			if (!record) return { state: "cold" } satisfies RemoteSummary;
-			const box = yield* boxSnapshot(record);
-			let state: RemoteState = record.state;
-			if (box) {
-				if (state === "warm" && box.state === "paused") state = "asleep";
-				if (state === "warm" && !record.lease && box.state === "stopped") state = "stopped";
-				if (state === "asleep" && box.state === "stopped") state = "stopped";
-				if (box.state === "error") state = "error";
-			}
-			return {
-				state,
-				...(box ? { box: boxSummary(box) } : {}),
-				...(state === "error" && record.error ? { error: record.error } : {}),
-			} satisfies RemoteSummary;
-		});
+		const record = this.records.get(sessionId);
+		if (!record) return Effect.succeed({ state: "cold" } satisfies RemoteSummary);
+		return this.boxSnapshot(record).pipe(
+			Effect.map((box) => {
+				let state: RemoteState = record.state;
+				if (box) {
+					if (state === "warm" && box.state === "paused") state = "asleep";
+					if (state === "warm" && !record.lease && box.state === "stopped") state = "stopped";
+					if (state === "asleep" && box.state === "stopped") state = "stopped";
+					if (box.state === "error") state = "error";
+				}
+				return {
+					state,
+					...(box ? { box: boxSummary(box) } : {}),
+					...(state === "error" && record.error ? { error: record.error } : {}),
+				} satisfies RemoteSummary;
+			}),
+		);
 	}
 
 	/** Status for the model-facing box tool (does not provision a box). */
@@ -304,12 +268,12 @@ export class RemoteManager {
 
 	private ensureLease(
 		target: RemoteTarget,
-		options: { runId?: string; signal?: AbortSignal; hooks?: RemoteHooks },
+		options: RemoteAcquireOptions,
 	): Effect.Effect<SandboxLease, SandboxError> {
 		const record = this.recordFor(target);
 		const existing = record.lease;
 		if (existing) {
-			options.hooks?.onPhase?.("running", { boxId: existing.boxId });
+			options.onPhase?.("running", { boxId: existing.boxId });
 			return Effect.succeed(existing);
 		}
 		const boxes = this.boxes;
@@ -320,9 +284,6 @@ export class RemoteManager {
 			Effect.gen(function* () {
 				const current = record.lease;
 				if (current) return current;
-				record.target = target;
-				record.ownerId = target.ownerId;
-				record.scope = target.scope;
 				const previousState = record.state;
 				const acquire = Effect.gen(function* () {
 					if (options.signal?.aborted) {
@@ -331,7 +292,7 @@ export class RemoteManager {
 					record.state = "starting";
 					record.error = null;
 					emit(target.sessionId);
-					options.hooks?.onPhase?.("starting-box");
+					options.onPhase?.("starting-box");
 					const acquired = yield* boxes.acquire({
 						ownerId: target.ownerId,
 						scope: target.scope,
@@ -343,7 +304,7 @@ export class RemoteManager {
 						execPath: target.workspace.execPath,
 						...(options.signal ? { signal: options.signal } : {}),
 						onQueued: (position) => {
-							options.hooks?.onPhase?.("queued", { queuePosition: position });
+							options.onPhase?.("queued", { queuePosition: position });
 							// Capacity is tight: cold-stop idle warm remotes so their boxes are
 							// freed for the queue instead of waiting for the idle timer.
 							if (position > 0) {
@@ -357,7 +318,7 @@ export class RemoteManager {
 					record.error = null;
 					record.lastUsedAt = Date.now();
 					scheduleIdle(record);
-					options.hooks?.onPhase?.("running", { boxId: acquired.boxId });
+					options.onPhase?.("running", { boxId: acquired.boxId });
 					emit(target.sessionId);
 					return acquired;
 				});
@@ -388,9 +349,6 @@ export class RemoteManager {
 		if (!record) {
 			record = {
 				sessionId: target.sessionId,
-				ownerId: target.ownerId,
-				scope: target.scope,
-				target,
 				lease: null,
 				boxId: null,
 				state: "cold",
@@ -418,6 +376,21 @@ export class RemoteManager {
 			candidates,
 			(record) => stop(record.sessionId).pipe(Effect.catchCause(() => Effect.void)),
 			{ discard: true },
+		);
+	}
+
+	private releaseLease(record: RemoteRecord): Effect.Effect<void> {
+		const lease = record.lease;
+		record.lease = null;
+		if (!lease) return Effect.void;
+		return lease.release().pipe(
+			Effect.catchCause((cause) =>
+				Effect.sync(() => {
+					console.warn(
+						`relay remote ${record.sessionId}: could not release the lease for ${record.boxId}: ${causeMessage(cause)}`,
+					);
+				}),
+			),
 		);
 	}
 

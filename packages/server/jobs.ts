@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { SandboxError } from "@vvtxn/sandbox/errors.ts";
+import type { SandboxStatus } from "@vvtxn/sandbox/types.ts";
 import type { SandboxProvider } from "./sandbox.ts";
 
 const JOBS_DIR = ".relay/jobs";
@@ -139,6 +140,14 @@ function errorMessage(cause: unknown): string {
 	return cause instanceof Error ? cause.message : String(cause);
 }
 
+/** The thread's box when it can still hold live processes (warm or paused). */
+function liveBox(provider: SandboxProvider): Effect.Effect<SandboxStatus | null> {
+	return provider.status().pipe(
+		Effect.catchTag("SandboxError", () => Effect.succeed(null)),
+		Effect.map((box) => (box && box.state !== "stopped" && box.state !== "error" ? box : null)),
+	);
+}
+
 /**
  * Background jobs owned by one thread's remote. State lives in the durable
  * workspace (`.relay/jobs/<id>.{json,sh,log,exit,stopped}`) so logs survive
@@ -261,11 +270,8 @@ export class Jobs {
 			if (pending.length > 0) {
 				// A cold/stopped remote has no live processes. If the box is running
 				// or paused, check the recorded pids against the current guest boot.
-				const remoteBox = yield* provider
-					.status()
-					.pipe(Effect.catchTag("SandboxError", () => Effect.succeed(null)));
-				const boxLive = remoteBox !== null && remoteBox.state !== "stopped" && remoteBox.state !== "error";
-				if (!boxLive) {
+				const remoteBox = yield* liveBox(provider);
+				if (!remoteBox) {
 					for (const meta of pending) aliveByJob.set(meta.id, false);
 				} else if (remoteBox.state !== "paused") {
 					const list = pending
@@ -356,11 +362,8 @@ export class Jobs {
 			if (exitRaw !== null || alreadyStopped) {
 				return snapshotFromFiles(meta, exitRaw, alreadyStopped);
 			}
-			const remoteBox = yield* provider
-				.status()
-				.pipe(Effect.catchTag("SandboxError", () => Effect.succeed(null)));
-			const boxLive = remoteBox !== null && remoteBox.state !== "stopped" && remoteBox.state !== "error";
-			if (boxLive) {
+			const box = yield* liveBox(provider);
+			if (box) {
 				const pid = meta.pid;
 				const kill =
 					`boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown); ` +

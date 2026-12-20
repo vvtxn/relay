@@ -6,11 +6,6 @@ import type { RemoteManager, RemoteTarget, RunWorkspace } from "./remotes.ts";
 
 export type { RunWorkspace } from "./remotes.ts";
 
-export interface SandboxPhaseInfo {
-	boxId?: string;
-	queuePosition?: number;
-}
-
 /**
  * One run's view of its thread-scoped remote. The lease is pinned by the
  * RemoteManager across runs; this provider only reports run phases and keeps
@@ -32,27 +27,13 @@ export function createSandboxProvider(options: {
 	runId: string;
 	sessionId: string;
 	signal: AbortSignal;
-	onPhase?: (phase: RunPhase, info?: SandboxPhaseInfo) => void;
+	onPhase?: (phase: RunPhase, info?: { boxId?: string; queuePosition?: number }) => void;
 }): SandboxProvider {
 	const { remotes, target, runId, sessionId, signal, onPhase } = options;
 	return {
 		workspace: target.workspace,
 		withLease<T>(fn: (lease: SandboxLease) => Effect.Effect<T, SandboxError>): Effect.Effect<T, SandboxError> {
-			return remotes.withLease(
-				target,
-				{
-					runId,
-					signal,
-					...(onPhase
-						? {
-								hooks: {
-									onPhase: (phase, info) => onPhase(phase, info),
-								},
-							}
-						: {}),
-				},
-				fn,
-			);
+			return remotes.withLease(target, { runId, signal, ...(onPhase ? { onPhase } : {}) }, fn);
 		},
 		status(): Effect.Effect<SandboxStatus | null, SandboxError> {
 			return remotes.boxStatus(sessionId);
