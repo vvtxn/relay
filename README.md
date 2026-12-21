@@ -170,6 +170,7 @@ pnpm relay serve       # foreground server from a source checkout
 │   │   └── core/           # Agent loop, runner, tools, sessions, context, display
 │   ├── client/             # Wire protocol + RelayClient (@vvtxn/client)
 │   ├── server/             # HTTP + SSE server hosting the runtime (@vvtxn/server)
+│   ├── sandbox/            # Declarative pack-built Microsandbox runtime (@vvtxn/sandbox)
 │   ├── cli/                # TUI client + serve subcommand (@vvtxn/cli)
 │   │   ├── agent/          # App entry point, config, components, hooks
 │   │   └── tui/            # Terminal UI framework (JSX runtime, Yoga layout)
@@ -193,7 +194,7 @@ packages/relay  (leaf — no internal deps)
        ↑
 packages/client  (protocol + transport + shared session-state reducer)
        ↑
-packages/server  (HTTP + SSE runtime host) ←── ../sandbox  (@vvtxn/sandbox, standalone sibling)
+packages/server  (HTTP + SSE runtime host) ←── packages/sandbox  (@vvtxn/sandbox)
        ↑
 packages/cli  (TUI client + serve subcommand)   packages/web  (Solid SPA client)
        ↑
@@ -202,8 +203,8 @@ packages/local  (Linux x64 single executable; packages cli + server)
 
 The terminal and web clients talk to the server over the shared protocol in `packages/client`. The agent loop, tools,
 and session stores execute only in `packages/server`; `packages/relay` powers it and provides display utilities (message
-mapping, diffs) and the shared Graphite/Silver theme tokens to both clients. The server optionally uses the standalone
-sibling package `../sandbox` (`@vvtxn/sandbox`) for VM-isolated sessions.
+mapping, diffs) and the shared Graphite/Silver theme tokens to both clients. The server optionally uses
+`packages/sandbox` (`@vvtxn/sandbox`) for VM-isolated sessions.
 
 ### `packages/client/` — Wire Protocol + Client
 
@@ -225,11 +226,11 @@ An HTTP + SSE server built on `effect/http` and `@effect/platform-node`:
   session tokens
 - **Static serving** — serves the bundled web app by default; `RELAY_STATIC_DIR` overrides its location
 
-### `../sandbox/` — Declarative Microsandbox Runtime
+### `packages/sandbox/` — Declarative Microsandbox Runtime
 
-Standalone sibling package `@vvtxn/sandbox` (own git repo) providing default isolated execution. Server-side Relay
-policy (session workspaces, git sanitization/credentials, tools, `.relay/box.json`) lives in `packages/server`;
-sandbox provides the declarative definitions, pinned pack builder, Effect manager, and Alchemy provider:
+Workspace package `@vvtxn/sandbox` providing default isolated execution. Server-side Relay policy (session workspaces,
+git sanitization/credentials, tools, `.relay/box.json`) lives in `packages/server`; sandbox provides the declarative
+definitions, pinned pack builder, Effect manager, and Alchemy provider:
 
 - **Definitions** — `SandboxDefinition` declares base image, packs, starting resources, env, and logical mounts.
   Content hashes derive the OCI image tag; identical declarations share one artifact.

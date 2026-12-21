@@ -14,7 +14,7 @@
 		"@effect/platform-node": "^4.2.1",
 		"@vvtxn/client": "workspace:*",
 		"@vvtxn/relay": "workspace:*",
-		"@vvtxn/sandbox": "link:../../../sandbox",
+		"@vvtxn/sandbox": "workspace:*",
 		"effect": "^4.2.1"
 	},
 	"devDependencies": {

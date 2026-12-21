@@ -11,15 +11,15 @@ import { type RelayInstance, relayInstance } from "./paths.ts";
  * attaching: a matching stamp reuses the process, a different one replaces a
  * managed dev server so source edits are visible after the next launch.
  *
- * - Dev: content hash of the runtime packages (server/client/relay/box) in the
- *   checkout. The tree is small enough to read on every launch.
+ * - Dev: content hash of the runtime packages (server/client/relay/sandbox) in
+ *   the checkout. The tree is small enough to read on every launch.
  * - Prod: the executable's size/mtime plus the version. Hashing a ~280 MB SEA
  *   on every command would be wasteful; any rebuilt or replaced binary changes
  *   its stat.
  */
 
-const DEV_PACKAGES = ["packages/server", "packages/client", "packages/relay", "../sandbox/src"];
-const DEV_FILES = ["package.json", "pnpm-lock.yaml", "../sandbox/package.json"];
+const DEV_PACKAGES = ["packages/server", "packages/client", "packages/relay", "packages/sandbox/src"];
+const DEV_FILES = ["package.json", "pnpm-lock.yaml", "packages/sandbox/package.json"];
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".json"]);
 
 function digest(...parts: string[]): string {

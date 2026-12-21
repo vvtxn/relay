@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const relayPackageJson = join(root, "packages", "relay", "package.json");
-const boxPackageJson = join(root, "..", "sandbox", "package.json");
+const boxPackageJson = join(root, "packages", "sandbox", "package.json");
 const vp = join(root, "node_modules", ".bin", process.platform === "win32" ? "vp.cmd" : "vp");
 const runtimeDir = join(root, "packages", "local", ".sea-runtime");
 const manifestPath = join(root, "packages", "local", ".sea-assets.json");
@@ -122,8 +122,8 @@ function collectAssets(): Record<string, string> {
 rmSync(runtimeDir, { recursive: true, force: true });
 mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
 // The box runtime is a NAPI module: its JS is bundled, but the native addon and
-// the package tree it loads from must exist on disk. Resolve it from the box
-// package so pnpm's virtual store is searched from the right place.
+// the package tree it loads from must exist on disk. Resolve it from the
+// sandbox package so pnpm's virtual store is searched from the right place.
 copyPackage("microsandbox", new Set(), boxPackageJson);
 
 run(vp, ["-C", "packages/web", "build"]);
