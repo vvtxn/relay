@@ -21,13 +21,13 @@ local/
   SEA.
 - The JS bundle is minified (`pack.minify`): the executable carries the whole server/CLI graph, and nothing reads the
   bundle text at runtime, so readability buys nothing there.
-- Assets are keyed `web/…`, `fonts/…`, and `runtime/…`. On first launch `main.ts` extracts them under
+- Assets are keyed `web/…` and `runtime/…`. On first launch `main.ts` extracts them under
   `~/.relay/runtime/<version>/`.
 - Native addons cannot be loaded from SEA assets. `runtime/` contains the Microsandbox JS package plus its linux-x64
   addon (`@superradcompany/microsandbox-linux-x64-gnu`); `RELAY_RUNTIME_ROOT` is the directory the box runtime imports
   from. SQLite needs no runtime assets: the database uses Node's built-in `node:sqlite` through
   `@effect/sql-sqlite-node`.
-- `RELAY_STATIC_DIR` points at the extracted web build; `RELAY_FONT_DIR` points at the extracted fonts.
+- `RELAY_STATIC_DIR` points at the extracted web build.
 - It reads the `prod` profile by default (`RELAY_ENV` overrides), loading `.env.prod` from the working directory,
   then `~/.relay`. The binary runs the same fully local server as the CLI.
 - The binary re-executes itself with `serve` for the background server, so source entry paths are never used in SEA.

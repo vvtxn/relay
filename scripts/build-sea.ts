@@ -2,10 +2,9 @@
  * Build the Linux x64 single executable.
  *
  * The SEA bundle is produced by Vite+ Pack (`exe`). This script prepares the
- * three asset groups it cannot infer:
+ * two asset groups it cannot infer:
  *
  * - `web/`   — the built Solid SPA
- * - `fonts/` — the terminal/web font files
  * - `runtime/` — the native runtime packages: Microsandbox, with its
  *   linux-x64 native addon
  *
@@ -114,7 +113,6 @@ function collectAssets(): Record<string, string> {
 	};
 
 	addDirectory("web", join(root, "packages", "web", "dist"));
-	addDirectory("fonts", join(root, "packages", "relay", "assets", "fonts"));
 	addDirectory("runtime", runtimeDir);
 	return assets;
 }

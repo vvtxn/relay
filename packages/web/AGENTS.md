@@ -131,10 +131,8 @@ applies `--relay-*` custom properties and `color-scheme` to `document.documentEl
 `state/theme.ts` holds the persisted preference (localStorage key `relay.theme`, dark default) and is applied before the
 first render in `main.tsx`; `styles.css` only references those variables — never hardcode colors.
 
-Typography is shared too: `packages/relay/core/fonts.ts` names the family and CSS stack, and `styles.css` declares
-`@font-face` rules for the woff2 files under `packages/relay/assets/fonts` (Vite copies them into the bundle). Startup
-sets `--relay-font-mono` from `font.cssStack`; the value in `:root` is only a no-JS fallback. The terminal installs the
-same font via `relay fonts install` — see `packages/relay/assets/fonts/README.md` before swapping it.
+Typography uses the system monospace stack (`--relay-font-mono` in `styles.css`), matching the terminal default. No
+font files are bundled or loaded at runtime.
 
 ### Settings (`/s/:sessionId/settings` and `/settings`)
 

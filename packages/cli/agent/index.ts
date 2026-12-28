@@ -7,7 +7,6 @@ import { runRemoveCommand } from "./remove.ts";
 import { runUpdateCommand } from "./update.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
 import { prepareGraphics } from "./graphics.ts";
-import { runFontsCommand } from "./fonts.ts";
 import { runWorkspaceCommand } from "./workspace.ts";
 import { runBoxCommand } from "./box.ts";
 import { runAttach, runThreads } from "./threads.ts";
@@ -80,9 +79,6 @@ try {
 			break;
 		case "attach":
 			await runAttach(args.slice(1));
-			break;
-		case "fonts":
-			await runFontsCommand(args.slice(1));
 			break;
 		case "workspace":
 			await runWorkspaceCommand(args.slice(1));

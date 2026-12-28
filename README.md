@@ -87,7 +87,7 @@ pnpm build:sea
 ./dist/relay
 ```
 
-The executable needs no Node.js installation. It extracts its web/font assets and the Microsandbox runtime to
+The executable needs no Node.js installation. It extracts its web assets and the Microsandbox runtime to
 `~/.relay/runtime/<version>` on first launch and runs the same fully local server as the CLI.
 
 Each server instance keeps its own data root: the installed executable uses `~/.relay`, and a source checkout uses
@@ -145,7 +145,6 @@ relay threads [--all]  # list threads across workspaces
 relay attach <id>      # open the TUI on an existing thread
 relay stop | status    # manage the background server
 relay update           # update the installed executable to the latest release
-relay fonts install    # install the shared terminal font
 relay remove           # uninstall
 ```
 
@@ -158,9 +157,8 @@ just addresses: the installed binary prefers `7433`, a source instance prefers `
 actual port as a lease so the browser origin stays stable across restarts. If a preferred port is occupied, the CLI picks
 a free loopback port instead of failing; `RELAY_PORT` pins a port for that run.
 
-The terminal and the browser use the same font. The browser loads it automatically; for the terminal run
-`relay fonts install` and select the printed family in your terminal settings. `relay fonts status` reports whether it
-is installed.
+Both clients use the system monospace stack. The terminal renders with whatever font you configured there; the browser
+uses `ui-monospace` with common monospace fallbacks.
 
 Foreground server:
 
@@ -193,7 +191,7 @@ pnpm relay serve       # foreground server from a source checkout
 
 Only the CLI and the `packages/local` SEA entry need bundling (Node cannot run TSX); everything else runs as native
 TypeScript under Node 26. The CLI bundle lives in `packages/cli/dist` and is produced by `pnpm relay` / `pnpm build`.
-`pnpm build:sea` embeds it, the web app, fonts, and the Microsandbox runtime in `dist/relay`.
+`pnpm build:sea` embeds it, the web app, and the Microsandbox runtime in `dist/relay`.
 
 ### Package Dependency Graph
 
@@ -403,7 +401,6 @@ pnpm relay status      # Show the background server
 pnpm relay workspace list          # List registered workspaces
 pnpm relay workspace add <path>    # Register a project directory (default: cwd)
 pnpm relay workspace remove <path> # Hide a workspace (sessions are kept; re-add restores it)
-pnpm relay fonts status  # Check whether the shared terminal font is installed
 pnpm relay serve       # Run a foreground server
 pnpm web:build         # Build the web app to packages/web/dist
 pnpm build             # Build the web app and the CLI bundle

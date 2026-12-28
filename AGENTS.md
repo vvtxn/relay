@@ -58,7 +58,7 @@ modules stay Effect-free on purpose.
   loop, tools, store contracts), `packages/web`, and `packages/client/services.ts` (the Effect layer over the promise
   transport).
 - **Where it must not**: `@vvtxn/client/protocol.ts`, the `RelayClient`/SSE transport, the `session-state.ts` reducer,
-  and the browser-pure relay modules (`core/display.ts`, `core/theme.ts`, `core/fonts.ts`). The web bundle imports
+  and the browser-pure relay modules (`core/display.ts`, `core/theme.ts`). The web bundle imports
   those directly, so they must never gain an `effect` or `node:` dependency.
 - The CLI's async layer is still being designed; its TUI signal store is independent of Effect.
 - Prefer `Effect.gen`, `Ref`, `Deferred`, `Queue`, `Stream`, and `Schedule` over hand-rolled promise/callback
@@ -79,7 +79,6 @@ modules stay Effect-free on purpose.
   keeps `~/.relay` unless `--purge`)
 - **Stop/status the background server**: `pnpm relay stop|status` (per-instance state under `~/.relay`)
 - **Manage workspaces**: `pnpm relay workspace add|list|remove [path]`
-- **Install the shared terminal font**: `pnpm relay fonts install|status`
 - **Run server (foreground)**: `pnpm relay serve`
 - **Build web app**: `pnpm web:build` (Vite → `packages/web/dist`; served by the relay commands)
 - **Build web app + CLI bundle**: `pnpm build`

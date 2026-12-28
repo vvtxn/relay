@@ -9,7 +9,7 @@ starts (or reuses) a background server before running the TUI.
 ```
 agent/
 ├── index.ts              # Entry: relay [-c|--workspace] [--session id] [--theme mode]
-│                         #   | web | serve | stop | status | remove | update | fonts | workspace
+│                         #   | web | serve | stop | status | remove | update | workspace
 │                         #   | threads | attach | box | version
 ├── server.ts             # Background-server supervisor (ensureServer/stop/status) + API-key gate
 ├── remove.ts             # relay remove (uninstall the installed executable)
@@ -19,7 +19,6 @@ agent/
 ├── open.ts               # openBrowser(url) helper
 ├── workspace.ts          # relay workspace add|list|remove (register without the TUI)
 ├── threads.ts            # relay threads / relay attach (multi-client discovery)
-├── fonts.ts              # relay fonts install|status|path (shared font for the terminal)
 ├── box.ts                # relay box new|list|pause|resume|stop|resize|rm
 ├── app.tsx               # App component, signals, SSE event folding, command palettes
 ├── client.ts             # RelayClient singleton (server URL from config/env)
@@ -225,20 +224,11 @@ saved, so the TUI cannot start without one.
   (their calls start a new bundle); empty agent turns are skipped without splitting it. The bundle's call array is
   cached per run, so memoized expanded bodies skip streamed commits.
 
-### Fonts (`fonts.ts`)
-
-A terminal owns its font, so the CLI cannot load one at runtime. `relay fonts install` copies the ttf/otf files from
-`@vvtxn/relay/assets/fonts` (resolved relative to the CLI bundle, which sits at the same depth as the source) into the
-platform user font directory (`~/.local/share/fonts`, `~/Library/Fonts`, `%LOCALAPPDATA%\Microsoft\Windows\Fonts`),
-refreshes fontconfig on Linux, and prints the family to select in the terminal settings. `status` reports which files are
-installed; `path` prints the bundled directory. The web client loads the same font automatically, so both clients render
-the same typeface.
-
 ## Dependencies
 
 - `@vvtxn/client` — protocol types + RelayClient
 - `@vvtxn/server` — the `serve` entry point the supervisor launches
-- `@vvtxn/relay` — display utilities, theme tokens, and the shared font manifest
+- `@vvtxn/relay` — display utilities and theme tokens
 - `#/tui` — terminal UI framework
 
 ## Running
@@ -260,16 +250,15 @@ pnpm relay stop      # stop the background server
 pnpm relay status    # show the background server
 pnpm relay workspace add ~/Code/foo  # register a workspace (no TUI)
 pnpm relay workspace list            # list registered workspaces
-pnpm relay fonts status  # check whether the shared font is installed
 ```
 
 `scripts/relay.ts` decides the entrypoint: source-safe subcommands (`serve`, `web`, `stop`, `status`, `remove`, `update`,
-`workspace`, `fonts`, `box`, `threads`, `version`) run `packages/cli/agent/index.ts` straight from source under native
+`workspace`, `box`, `threads`, `version`) run `packages/cli/agent/index.ts` straight from source under native
 TypeScript
 support, while the TUI and `attach` commands pack `packages/cli` (`vp pack`, JSX needs compilation) and run
 `packages/cli/dist/index.mjs`. Commands that serve the app (`relay`, `relay web`, `relay serve`) also build the bundled
 web app first; lifecycle-only commands skip both builds. Both paths use the same commands: `relay [-c|--workspace]`,
-`relay web`, `relay serve`, `relay stop`, `relay status`, `relay workspace add|list|remove`, `relay fonts`,
+`relay web`, `relay serve`, `relay stop`, `relay status`, `relay workspace add|list|remove`,
 `relay threads`, `relay attach`, `relay box new|list|pause|resume|stop|resize|rm`, `relay version`.
 
 ## Task Completion Checklist

@@ -13,7 +13,6 @@ core/
 ├── transcript.ts         # bundleTranscript(): one collapsed tool bundle per run, shared by TUI and web
 ├── diff-view.ts          # prettyDiff(): shared diff rows + theme-token color contract for TUI and web
 ├── theme.ts              # Graphite/Silver design tokens (incl. per-tool accents) shared by terminal + web clients
-├── fonts.ts              # Shared font identity: web faces, CSS stack, terminal install files
 ├── artifacts.ts          # AttachmentRef + artifact URL helpers (browser-pure)
 ├── command.ts            # Child-process helpers (spawn/run)
 ├── server-state.ts       # Per-instance state/log/port-lease paths + ServerState shape
@@ -56,8 +55,6 @@ core/
     ├── paths.ts          # Session storage paths (~/.relay/sessions/)
     └── types.ts          # Session types + Effect-based handle/store contracts
 ```
-
-Font files live at package level in `packages/relay/assets/fonts/` (with their license), not under `core/`.
 
 ## Key Concepts
 
@@ -119,7 +116,7 @@ type AgentEvent =
 ### Display Utilities (`display.ts`)
 
 Shared across all clients (TUI, web). Deliberately dependency-free so browser bundles can import it — this file (like
-`theme.ts` and `fonts.ts`) must never gain an Effect or `node:` dependency:
+`theme.ts`) must never gain an Effect or `node:` dependency:
 
 - `UIToolCall` — Display-ready tool call with summarized args, formatted output, optional `diff`, and `isError` flag
 - `UIMessage` — Client-agnostic chat message (`user`, `agent` with tool calls, or a `system` notice)
@@ -303,4 +300,4 @@ After concluding that a task is complete, always run these commands from the rep
 - `run()` is the primary entry point (a `Stream<AgentEvent>`); `runAgentLoop()` adapts it for callback consumers
 - Context trimming uses heuristic token estimation (~4 chars/token)
 - Workspace helpers take an explicit root directory — never rely on the process cwd
-- Keep `display.ts`/`theme.ts`/`fonts.ts` free of Effect and `node:` imports (browser bundles import them)
+- Keep `display.ts`/`theme.ts` free of Effect and `node:` imports (browser bundles import them)
