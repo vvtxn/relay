@@ -46,12 +46,13 @@ local/
 
 ```bash
 pnpm build:sea
+pnpm verify   # full local CI gate (check + build + build:sea)
 ```
 
 ## Task Completion Checklist
 
 After concluding that a task is complete:
 
-1. `pnpm build:sea` — verify the single executable still builds
+1. `pnpm verify` — check + builds the web/CLI bundles and the single executable (the pre-push hook runs it)
 2. Show proof of work (build output, checksums, or a run of `dist/relay`) and get the user's explicit green light before
    pushing (see root `AGENTS.md` Workflow)

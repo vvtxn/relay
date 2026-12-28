@@ -11,6 +11,8 @@
 		"fmt": "vp fmt",
 		"fmt:check": "vp fmt --check",
 		"lint": "vp lint",
+		"prepare": "git config core.hooksPath .githooks",
+		"verify": "pnpm check && pnpm build && pnpm build:sea",
 		"version": "node scripts/version.ts",
 		"version:bump": "node scripts/bump.ts",
 		"release:plan": "node scripts/release-plan.ts"

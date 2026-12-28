@@ -392,6 +392,7 @@ pnpm fmt               # Format code (Oxfmt via Vite+)
 pnpm fmt:check         # Check formatting
 pnpm lint              # Lint (Oxlint via Vite+)
 pnpm check             # Format, lint, and type-check (tsgo via Vite+)
+pnpm verify            # Local CI gate: check + build web/CLI + build SEA (pre-push hook)
 pnpm relay             # Build web + CLI, start the server, run the TUI
 pnpm relay web         # Open the web client (server starts in the background)
 pnpm relay remove      # Uninstall the executable (installed builds only)
@@ -415,12 +416,15 @@ project-local `vite-plus` dev dependency; run it directly as `pnpm exec vp …` 
 
 ## Releasing
 
-Releases are automated on every push to `main` (`.github/workflows/release.yml`). The workflow reads the Conventional
-Commits since the last `v*` tag: `feat` bumps minor, `fix`/`perf` bump patch, a `BREAKING CHANGE` bumps major from
-1.0 onward (minor while pre-1.0), and other commit types alone do not release. When a release is due it bumps
-`version.ts` + README, commits `chore: version bump`, tags `v<version>`, verifies checks and that the built executable
-reports the tagged version, then publishes the executable + checksum. Run `pnpm run release:plan` to preview locally; a
-manual `workflow_dispatch` can force a patch/minor/major bump.
+Releases are automated on every push to `main` (`.github/workflows/release.yml`). The workflow reads the commits since
+the last `v*` tag: a conventional `feat`, `fix`, `perf`, or breaking change makes a release due. The bump is sized by
+the batch — fewer than 5 commits bumps patch, 5 or more bumps minor; major bumps are manual through a
+`workflow_dispatch` with `major`. When a release is due it bumps `version.ts` + README, commits `chore: version bump`,
+tags `v<version>`, verifies checks and that the built executable reports the tagged version, then publishes the
+executable + checksum. Run `pnpm run release:plan` to preview locally.
+
+There is no remote CI workflow: `.githooks/pre-push` runs `pnpm verify` (check, web + CLI build, SEA build) before every
+push. `pnpm install` configures the hook via the root `prepare` script.
 
 Relay reads its configuration from the runtime environment (loaded from `.env.<profile>`: `.env.dev` for source runs,
 `~/.relay/.env.prod` for the release). The server-wide `LLM_PROVIDER`/`LLM_BASE_URL`/`LLM_MODEL` are the fallback

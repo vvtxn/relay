@@ -7,12 +7,21 @@ import { VERSION } from "../packages/relay/version.ts";
  *
  *   node scripts/release-plan.ts [--force patch|minor|major]
  *
- * Prints the next version on stdout, or `none` when no commit since the last
- * tag warrants a release. The reasoning goes to stderr. While pre-1.0 a
- * breaking change bumps the minor version; from 1.0 onward it bumps major.
+ * A release is due when the batch since the last tag includes a conventional
+ * `feat`, `fix`, `perf`, or breaking change. The bump is sized by the batch:
+ * a small batch (fewer than {@link MINOR_BATCH_THRESHOLD} commits) is a patch,
+ * a larger batch is a minor. Major releases are manual through `--force major`
+ * (the workflow's `workflow_dispatch` input).
+ *
+ * Prints the next version on stdout, or `none` when no release is due. The
+ * reasoning goes to stderr.
  */
 
+/** Batch size at which an automatic release becomes a minor bump. */
+const MINOR_BATCH_THRESHOLD = 5;
+
 type Bump = "major" | "minor" | "patch";
+type ChangeKind = "breaking" | "feat" | "fix" | "perf";
 
 interface Decision {
 	bump: Bump | null;
@@ -32,7 +41,7 @@ function lastTag(): string | null {
 
 function commitsSince(tag: string | null): string[] {
 	const range = tag ? `${tag}..HEAD` : "HEAD";
-	const output = git(["log", "--format=%x1e%B", range]);
+	const output = git(["log", "--no-merges", "--format=%x1e%B", range]);
 	if (!output) return [];
 	return output
 		.split("\x1e")
@@ -40,16 +49,15 @@ function commitsSince(tag: string | null): string[] {
 		.filter((message) => message.length > 0);
 }
 
-function classify(message: string): Bump | null {
+function classify(message: string): ChangeKind | null {
 	const lines = message.split(/\r?\n/);
 	const header = lines[0]?.trim() ?? "";
 	const conventional = /^([a-zA-Z]+)(?:\([^)]*\))?(!)?:\s/.exec(header);
 	const breaking = conventional?.[2] === "!" || lines.some((line) => /^BREAKING[ -]CHANGE:/.test(line.trim()));
-	if (breaking) return "major";
+	if (breaking) return "breaking";
 	if (!conventional) return null;
 	const type = (conventional[1] ?? "").toLowerCase();
-	if (type === "feat") return "minor";
-	if (type === "fix" || type === "perf") return "patch";
+	if (type === "feat" || type === "fix" || type === "perf") return type;
 	return null;
 }
 
@@ -72,24 +80,17 @@ function increment(version: string, bump: Bump): string {
 
 function decide(commits: string[]): Decision {
 	const reasons: string[] = [];
-	const rank: Record<Bump, number> = { patch: 1, minor: 2, major: 3 };
-	let highest: Bump | null = null;
-	let breaking = false;
+	let releaseWorthy = false;
 	for (const message of commits) {
 		const kind = classify(message);
 		if (!kind) continue;
+		releaseWorthy = true;
 		const title = message.split(/\r?\n/)[0]?.trim() ?? message;
-		reasons.push(`  ${kind}: ${title}`);
-		if (kind === "major") breaking = true;
-		if (highest === null || rank[kind] > rank[highest]) highest = kind;
+		reasons.push(`  ${title}`);
 	}
-	if (highest === null) return { bump: null, reasons };
-	const [major] = parseVersion(VERSION);
-	if (major < 1 && breaking) {
-		// Pre-1.0: breaking changes advance the minor series instead of jumping to 1.0.
-		highest = "minor";
-	}
-	return { bump: highest, reasons };
+	if (!releaseWorthy) return { bump: null, reasons };
+	const bump: Bump = commits.length >= MINOR_BATCH_THRESHOLD ? "minor" : "patch";
+	return { bump, reasons };
 }
 
 const args = process.argv.slice(2);
@@ -129,5 +130,8 @@ if (!bump) {
 }
 
 const next = increment(VERSION, bump);
-console.error(`Decision: ${bump} bump, ${VERSION} → ${next}`);
+const unit = commits.length === 1 ? "commit" : "commits";
+console.error(
+	`Decision: ${bump} bump (${commits.length} ${unit}, minor at ${MINOR_BATCH_THRESHOLD}+), ${VERSION} → ${next}`,
+);
 console.log(next);

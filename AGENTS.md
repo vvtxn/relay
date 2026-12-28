@@ -83,13 +83,14 @@ modules stay Effect-free on purpose.
 - **Build web app**: `pnpm web:build` (Vite → `packages/web/dist`; served by the relay commands)
 - **Build web app + CLI bundle**: `pnpm build`
 - **Build Linux x64 single executable**: `pnpm build:sea` (outputs `dist/relay`)
+- **Run the full local CI gate**: `pnpm verify` (check + build + build:sea; installed as the pre-push hook)
 
 ## Task Completion Checklist
 
 After concluding that a task is complete, always run these commands in order:
 
 1. `pnpm exec vp fmt` — auto-format all code
-2. `pnpm check` — format, lint, and type-check (Oxfmt, Oxlint, tsgo via Vite+)
+2. `pnpm verify` — format, lint, type-check, and build web + CLI + SEA (the pre-push hook runs the same gate)
 3. Show proof of work and get the user's explicit green light before pushing (see [Workflow](#workflow))
 
 If any command fails, fix the issues and re-run until they pass cleanly. Do not report the task as done until they pass
@@ -156,15 +157,16 @@ files live beside `SKILL.md` and are read through the `skill` tool's `path` argu
 
 Releases are automated via GitHub Actions (`.github/workflows/release.yml`) on pushes to `main`:
 
-1. CI computes the next version from Conventional Commits since the last `v*` tag (`feat` minor; `fix`/`perf` patch;
-   `BREAKING CHANGE` major from 1.0 onward, minor while pre-1.0; other types alone do not release). A manual
-   `workflow_dispatch` can force patch/minor/major.
+1. CI checks the commits since the last `v*` tag. A release is due when they include a conventional `feat`, `fix`,
+   `perf`, or breaking change. Small batches (fewer than 5 commits) bump patch; larger batches bump minor. Major bumps
+   are manual via `workflow_dispatch --force major`.
 2. When due, it bumps `version.ts` + README, commits `chore: version bump`, tags `v<version>`, and pushes both.
 3. It runs checks, builds `dist/relay`, asserts the executable reports the tagged version, and publishes the release
    with the executable + checksum.
 
 Pushing to `main` still needs the user's green light; the workflow's own bump/tag/release push is part of that
-automated flow.
+automated flow. There is no remote `ci.yml`: `.githooks/pre-push` runs `pnpm verify` locally (wired by `pnpm install`'s
+`prepare` script).
 
 ## Import Aliases
 
@@ -262,4 +264,4 @@ Keep the subject line concise. Use the body for additional context when needed.
 - `packages/relay/version.ts` is the single source; `packages/cli/version.ts` and `packages/web/src/version.ts`
   re-export it, and `scripts/bump.ts` updates it
 - Tags and `chore: version bump` commits are created by the release workflow on push to `main` (see Releasing); match
-  Conventional Commit types so the automatic bump is correct
+  Conventional Commit types so the automatic release trigger is correct
