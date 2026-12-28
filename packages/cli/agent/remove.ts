@@ -6,6 +6,7 @@ import { font } from "@vvtxn/relay/core/fonts.ts";
 import { homeDir, relayBaseDir, relayDir } from "@vvtxn/relay/core/paths.ts";
 import { fontInstallDir, type FontEnv } from "./fonts.ts";
 import { stopServerIfRunning } from "./server.ts";
+import { shellConfigPaths, stripShellPathBlock } from "./shell.ts";
 
 /**
  * `relay remove` — uninstall the single executable.
@@ -94,6 +95,10 @@ export async function runRemoveCommand(args: string[]): Promise<void> {
 			console.log(`Removed the terminal font files from ${dir}.`);
 		}
 	}
+
+	// Drop our marked PATH block from every shell profile it may have touched.
+	const edited = shellConfigPaths().filter((file) => stripShellPathBlock(file));
+	if (edited.length > 0) console.log(`Removed Relay's PATH entry from ${edited.join(", ")}.`);
 
 	// Versioned runtime assets are recreated on demand; remove every version.
 	rmSync(join(relayBaseDir(), "runtime"), { recursive: true, force: true });

@@ -96,6 +96,15 @@ function loadEnvFiles(): void {
 	process.env[RELAY_ENV_VAR] = env;
 }
 
+// `relay version` is a pure probe: answer before loading env files or
+// extracting assets so scripts (and `relay update`'s pre-swap check) stay
+// instant and side-effect free.
+const command = process.argv[2];
+if (command === "version" || command === "--version" || command === "-v") {
+	console.log(VERSION);
+	process.exit(0);
+}
+
 loadEnvFiles();
 ensureRuntime();
 await import("@vvtxn/cli");

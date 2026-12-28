@@ -150,17 +150,22 @@ files live beside `SKILL.md` and are read through the `skill` tool's `path` argu
 - **Build web app + CLI bundle**: `pnpm build`
 - **Build Linux x64 single executable**: `pnpm build:sea` (outputs `dist/relay`)
 - **Show version**: `pnpm run version`
-- **Bump version**: `pnpm run version:bump <patch|minor|major>`
+- **Bump version**: `pnpm run version:bump <patch|minor|major|X.Y.Z>`
+- **Preview next release version**: `pnpm run release:plan`
 
 ### Releasing
 
-Tag-based releases via GitHub Actions (`.github/workflows/release.yml`):
+Releases are automated via GitHub Actions (`.github/workflows/release.yml`) on pushes to `main`:
 
-1. `pnpm run version:bump <patch|minor|major>`
-2. Commit and push to `main` (the push needs the user's green light)
-3. `git tag v<version> && git push --tags` (also green-lit by the user)
-4. CI verifies checks, builds `dist/relay`, and creates the GitHub Release with the Linux x64 executable and its
-   checksum
+1. CI computes the next version from Conventional Commits since the last `v*` tag (`feat` minor; `fix`/`perf` patch;
+   `BREAKING CHANGE` major from 1.0 onward, minor while pre-1.0; other types alone do not release). A manual
+   `workflow_dispatch` can force patch/minor/major.
+2. When due, it bumps `version.ts` + README, commits `chore: version bump`, tags `v<version>`, and pushes both.
+3. It runs checks, builds `dist/relay`, asserts the executable reports the tagged version, and publishes the release
+   with the executable + checksum.
+
+Pushing to `main` still needs the user's green light; the workflow's own bump/tag/release push is part of that
+automated flow.
 
 ## Import Aliases
 
@@ -257,5 +262,5 @@ Keep the subject line concise. Use the body for additional context when needed.
 - Version bumps are separate commits: `chore: version bump`
 - `packages/relay/version.ts` is the single source; `packages/cli/version.ts` and `packages/web/src/version.ts`
   re-export it, and `scripts/bump.ts` updates it
-- After bumping, commit to `main`, then tag and push tags to trigger the release CI (both pushes need the user's green
-  light)
+- Tags and `chore: version bump` commits are created by the release workflow on push to `main` (see Releasing); match
+  Conventional Commit types so the automatic bump is correct

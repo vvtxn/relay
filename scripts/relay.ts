@@ -27,6 +27,7 @@ const SOURCE_COMMANDS = new Set([
 	"stop",
 	"status",
 	"remove",
+	"update",
 	"fonts",
 	"workspace",
 	"box",

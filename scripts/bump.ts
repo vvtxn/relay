@@ -1,26 +1,29 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { VERSION } from "../packages/relay/version.ts";
 
-const part = process.argv[2] as "patch" | "minor" | "major" | undefined;
+const arg = process.argv[2];
 
-if (!part || !["patch", "minor", "major"].includes(part)) {
-	console.error("Usage: pnpm version:bump <patch|minor|major>");
+if (!arg || !/^(patch|minor|major|\d+\.\d+\.\d+)$/.test(arg)) {
+	console.error("Usage: pnpm version:bump <patch|minor|major|X.Y.Z>");
 	process.exit(1);
 }
 
-const [major = 0, minor = 0, patch = 0] = VERSION.split(".").map(Number);
-
 let next: string;
-switch (part) {
-	case "major":
-		next = `${major + 1}.0.0`;
-		break;
-	case "minor":
-		next = `${major}.${minor + 1}.0`;
-		break;
-	case "patch":
-		next = `${major}.${minor}.${patch + 1}`;
-		break;
+if (/^\d+\.\d+\.\d+$/.test(arg)) {
+	next = arg;
+} else {
+	const [major = 0, minor = 0, patch = 0] = VERSION.split(".").map(Number);
+	switch (arg as "patch" | "minor" | "major") {
+		case "major":
+			next = `${major + 1}.0.0`;
+			break;
+		case "minor":
+			next = `${major}.${minor + 1}.0`;
+			break;
+		case "patch":
+			next = `${major}.${minor}.${patch + 1}`;
+			break;
+	}
 }
 
 // Update the canonical version file (clients re-export it)

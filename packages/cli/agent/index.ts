@@ -4,6 +4,7 @@ import { createClient } from "./client.ts";
 import { resolveWorkspacePath, type ThemeMode } from "./config.ts";
 import { ensureApiKey, ensureServer, printStatus, runWeb, stopServer } from "./server.ts";
 import { runRemoveCommand } from "./remove.ts";
+import { runUpdateCommand } from "./update.ts";
 import { parseThemeMode, prepareTheme } from "./theme.ts";
 import { prepareGraphics } from "./graphics.ts";
 import { runFontsCommand } from "./fonts.ts";
@@ -70,6 +71,9 @@ try {
 			break;
 		case "remove":
 			await runRemoveCommand(args.slice(1));
+			break;
+		case "update":
+			await runUpdateCommand(args.slice(1));
 			break;
 		case "threads":
 			await runThreads(args.slice(1));

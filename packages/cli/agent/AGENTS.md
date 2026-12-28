@@ -9,10 +9,13 @@ starts (or reuses) a background server before running the TUI.
 ```
 agent/
 ├── index.ts              # Entry: relay [-c|--workspace] [--session id] [--theme mode]
-│                         #   | web | serve | stop | status | remove | fonts | workspace
+│                         #   | web | serve | stop | status | remove | update | fonts | workspace
 │                         #   | threads | attach | box | version
 ├── server.ts             # Background-server supervisor (ensureServer/stop/status) + API-key gate
 ├── remove.ts             # relay remove (uninstall the installed executable)
+├── update.ts             # relay update (self-update from GitHub Releases + PATH wiring)
+├── update-ui.ts          # Standalone styled output (spinner, progress bar) for relay update
+├── shell.ts              # Shell detection + idempotent PATH blocks in bash/zsh/fish/nu configs
 ├── open.ts               # openBrowser(url) helper
 ├── workspace.ts          # relay workspace add|list|remove (register without the TUI)
 ├── threads.ts            # relay threads / relay attach (multi-client discovery)
@@ -247,6 +250,7 @@ pnpm relay --workspace ~/Code/foo  # ...scoped to another registered directory
 pnpm relay threads                   # list threads, run phases, and box queue state
 pnpm relay threads --all             # ...across every registered workspace
 pnpm relay remove --purge            # uninstall the installed executable and its data
+pnpm relay update                    # update the installed executable (installed builds only)
 pnpm relay attach <sessionId>        # open the TUI on an existing thread
 pnpm relay --session <sessionId>     # ...same, as a default-command flag
 pnpm relay --theme light             # ...with a fixed palette (auto|dark|light)
@@ -259,7 +263,7 @@ pnpm relay workspace list            # list registered workspaces
 pnpm relay fonts status  # check whether the shared font is installed
 ```
 
-`scripts/relay.ts` decides the entrypoint: source-safe subcommands (`serve`, `web`, `stop`, `status`, `remove`,
+`scripts/relay.ts` decides the entrypoint: source-safe subcommands (`serve`, `web`, `stop`, `status`, `remove`, `update`,
 `workspace`, `fonts`, `box`, `threads`, `version`) run `packages/cli/agent/index.ts` straight from source under native
 TypeScript
 support, while the TUI and `attach` commands pack `packages/cli` (`vp pack`, JSX needs compilation) and run

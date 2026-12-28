@@ -2,18 +2,37 @@ name: Release
 
 on:
     push:
-        tags:
-            - "v*"
+        branches:
+            - main
+    workflow_dispatch:
+        inputs:
+            bump:
+                description: "Version bump (auto derives it from commits since the last tag)"
+                type: choice
+                options:
+                    - auto
+                    - patch
+                    - minor
+                    - major
+                default: auto
 
 permissions:
     contents: write
+
+concurrency:
+    group: release
+    cancel-in-progress: false
 
 jobs:
     release:
         runs-on: ubuntu-latest
 
         steps:
+            # Full history + tags so the release planner can inspect commits
+            # since the previous release.
             - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
 
             - uses: pnpm/action-setup@v4
 
@@ -24,20 +43,66 @@ jobs:
 
             - run: pnpm install --frozen-lockfile
 
+            - name: Decide next version
+              id: plan
+              run: |
+                  force_args=()
+                  if [ "${{ inputs.bump || 'auto' }}" != "auto" ]; then
+                      force_args=(--force "${{ inputs.bump }}")
+                  fi
+                  next=$(node scripts/release-plan.ts "${force_args[@]}")
+                  echo "next=$next" >> "$GITHUB_OUTPUT"
+
+            - name: Commit version bump and tag
+              id: tag
+              if: steps.plan.outputs.next != 'none' && steps.plan.outputs.next != ''
+              env:
+                  NEXT: ${{ steps.plan.outputs.next }}
+              run: |
+                  node scripts/bump.ts "$NEXT"
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add packages/relay/version.ts README.md
+                  git commit -m "chore: version bump"
+                  tag="v$NEXT"
+                  git tag "$tag"
+                  # Push main first: if it moved while this job ran, the
+                  # non-fast-forward rejection stops the release before the tag.
+                  git push origin HEAD:main
+                  git push origin "$tag"
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
             - name: Verify checks
+              if: steps.tag.outputs.tag != ''
               run: pnpm check
 
             # Linux x64 single executable. Web assets, fonts, and the
             # Microsandbox native runtime are embedded and extracted on first launch.
             - name: Build single executable
+              if: steps.tag.outputs.tag != ''
               run: pnpm build:sea
 
+            - name: Verify executable version matches tag
+              if: steps.tag.outputs.tag != ''
+              env:
+                  TAG: ${{ steps.tag.outputs.tag }}
+              run: |
+                  actual=$(./dist/relay version)
+                  expected="${TAG#v}"
+                  if [ "$actual" != "$expected" ]; then
+                      echo "relay: executable reports $actual but tag is $TAG" >&2
+                      exit 1
+                  fi
+
             - name: Generate checksum
+              if: steps.tag.outputs.tag != ''
               run: sha256sum dist/relay > dist/relay.sha256
 
             - name: Create GitHub Release
+              if: steps.tag.outputs.tag != ''
               uses: softprops/action-gh-release@v2
               with:
+                  tag_name: ${{ steps.tag.outputs.tag }}
                   files: |
                       dist/relay
                       dist/relay.sha256

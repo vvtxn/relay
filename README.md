@@ -49,12 +49,19 @@ The installer downloads the latest release executable, verifies its SHA-256 chec
 
 ```bash
 relay                # start the local server, then the terminal UI
+relay update         # update to the latest GitHub release, verifying its checksum
+relay update --check # report whether a newer release exists
 relay remove         # uninstall (keeps ~/.relay data)
 relay remove --purge # uninstall and delete ~/.relay
 ```
 
 Overrides: `RELAY_VERSION=v0.11.0` pins a tag, `RELAY_INSTALL_DIR=~/bin` changes the target directory. The installer
 builds nothing: it installs the prebuilt executable published by the release workflow.
+
+`relay update` resolves the latest GitHub release, downloads and verifies the executable, swaps it in place
+(atomically, without stopping an active session), and adds the install directory to your `PATH` in bash, zsh, fish, or
+Nushell when it is missing (`--no-path` skips that; `--version` pins a release). The background server picks up the new
+version on your next `relay` launch.
 
 ### From source (all platforms)
 
@@ -137,6 +144,7 @@ relay web              # open the web client at this workspace
 relay threads [--all]  # list threads across workspaces
 relay attach <id>      # open the TUI on an existing thread
 relay stop | status    # manage the background server
+relay update           # update the installed executable to the latest release
 relay fonts install    # install the shared terminal font
 relay remove           # uninstall
 ```
@@ -389,6 +397,7 @@ pnpm check             # Format, lint, and type-check (tsgo via Vite+)
 pnpm relay             # Build web + CLI, start the server, run the TUI
 pnpm relay web         # Open the web client (server starts in the background)
 pnpm relay remove      # Uninstall the executable (installed builds only)
+pnpm relay update      # Update the installed executable (installed builds only)
 pnpm relay stop        # Stop the background server
 pnpm relay status      # Show the background server
 pnpm relay workspace list          # List registered workspaces
@@ -400,7 +409,8 @@ pnpm web:build         # Build the web app to packages/web/dist
 pnpm build             # Build the web app and the CLI bundle
 pnpm build:sea         # Build the Linux x64 single executable (dist/relay)
 pnpm run version         # Show current version
-pnpm run version:bump <patch|minor|major>  # Bump version
+pnpm run version:bump <patch|minor|major|X.Y.Z>  # Bump version
+pnpm run release:plan    # Show the next version the release workflow would pick
 ```
 
 The toolchain is pinned in `.node-version` and `package.json` (`engines`, `packageManager`). `vp` comes from the
@@ -408,12 +418,12 @@ project-local `vite-plus` dev dependency; run it directly as `pnpm exec vp …` 
 
 ## Releasing
 
-Tag-based releases via GitHub Actions (`.github/workflows/release.yml`):
-
-1. `pnpm run version:bump <patch|minor|major>`
-2. Commit and push to `main`
-3. `git tag v<version> && git push --tags`
-4. CI verifies checks, builds `dist/relay`, and attaches the executable + checksum to the GitHub Release
+Releases are automated on every push to `main` (`.github/workflows/release.yml`). The workflow reads the Conventional
+Commits since the last `v*` tag: `feat` bumps minor, `fix`/`perf` bump patch, a `BREAKING CHANGE` bumps major from
+1.0 onward (minor while pre-1.0), and other commit types alone do not release. When a release is due it bumps
+`version.ts` + README, commits `chore: version bump`, tags `v<version>`, verifies checks and that the built executable
+reports the tagged version, then publishes the executable + checksum. Run `pnpm run release:plan` to preview locally; a
+manual `workflow_dispatch` can force a patch/minor/major bump.
 
 Relay reads its configuration from the runtime environment (loaded from `.env.<profile>`: `.env.dev` for source runs,
 `~/.relay/.env.prod` for the release). The server-wide `LLM_PROVIDER`/`LLM_BASE_URL`/`LLM_MODEL` are the fallback
