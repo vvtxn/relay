@@ -1372,6 +1372,56 @@ body {
 	user-select: none;
 }
 
+/* Shared confirmation modal: centered compact panel in the top layer. Only
+ * the panel lays out its children; setting `display` on the dialog itself
+ * would override the UA rule that hides it while closed. */
+.confirm-modal {
+	width: min(420px, calc(100vw - 2rem));
+	max-width: none;
+	margin: auto;
+	padding: 0;
+	border: 1px solid var(--relay-border, #303030);
+	border-radius: 8px;
+	background: var(--relay-surface, #101010);
+	color: var(--relay-text, #f2f2f2);
+	box-shadow: var(--relay-shadow-float, 0 6px 18px rgba(0, 0, 0, 0.4));
+	overflow: hidden;
+}
+
+.confirm-modal::backdrop {
+	background: var(--relay-overlay, rgba(0, 0, 0, 0.6));
+}
+
+.confirm-modal-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+	padding: 1rem 1.1rem 0.9rem;
+}
+
+.confirm-modal-title {
+	margin: 0;
+	font-size: 0.95rem;
+	font-weight: 700;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.confirm-modal-message {
+	margin: 0;
+	font-size: 0.85rem;
+	line-height: 1.55;
+	color: var(--relay-text-muted, #c0c0c0);
+	overflow-wrap: anywhere;
+}
+
+.confirm-modal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.5rem;
+	margin-top: 0.5rem;
+}
+
 /* Review modal for one edit/write diff: a native <dialog> opened with showModal(),
  * so it renders in the top layer over the whole app. Only the panel is a flex box;
  * setting `display` on the dialog would override the UA rule that hides it while

@@ -19,6 +19,7 @@ import {
 	workspacesQuery,
 } from "#/api/queries.ts";
 import { BootScreen } from "#/components/BootScreen.tsx";
+import { ConfirmDialog } from "#/components/ConfirmDialog.tsx";
 import { OverviewPage } from "#/pages/OverviewPage.tsx";
 import { SessionSettingsRoute, SettingsPage, type SettingsSectionId } from "#/pages/SettingsPage.tsx";
 import { WorkspacePage } from "#/pages/WorkspacePage.tsx";
@@ -31,7 +32,16 @@ import { WorkspacePage } from "#/pages/WorkspacePage.tsx";
  */
 const SessionPage = lazyRouteComponent(() => import("#/pages/SessionPage.tsx"), "SessionPage");
 
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
+function RootLayout() {
+	return (
+		<>
+			<Outlet />
+			<ConfirmDialog />
+		</>
+	);
+}
+
+const rootRoute = createRootRoute({ component: RootLayout });
 
 /**
  * Warm every query the settings panel reads (per-user settings and the Models

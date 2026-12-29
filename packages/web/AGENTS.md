@@ -32,6 +32,7 @@ web/
     │   ├── session.ts     # Live stream store (survives navigation) + reconnect fiber + query invalidation
     │   ├── workspace.ts   # Workspace path helpers + last-visited memory (route-derived active workspace)
     │   ├── diff-preview.ts # Diff open in the review modal (module-level; survives chat re-renders)
+    │   ├── confirm.ts     # Pending confirmation for the shared centered ConfirmDialog
     │   ├── inspector.ts   # Stats panel open/closed preference (persisted)
     │   ├── stats.ts       # Inspector derivations: changed files, durations, compact counts
     │   ├── format.ts      # Relative/exact timestamps, thread previews, run-phase labels
@@ -52,6 +53,7 @@ web/
         ├── ToolCallRow.tsx     # Per-call row inside a bundle: tool accents, grep matches, output, diff
         ├── DiffBlock.tsx       # Unified diffs from prettyDiff() (same model + tokens as the TUI)
         ├── DiffModal.tsx       # Review modal (native dialog, showModal) for one edit/write diff, scrollable
+        ├── ConfirmDialog.tsx   # Shared confirmation modal (centered, two buttons) driven by state/confirm.ts
         ├── Composer.tsx        # Textarea + @-mention picker + model selector + send/stop
         ├── ModelSelector.tsx   # Thread model popover grouped by connected subscription
         ├── StatusBar.tsx       # Branch, cost glance + the stats-panel toggle
@@ -210,6 +212,10 @@ text. Collapsing a bundle is deliberate — long outputs stay out of the transcr
 rows also keep a **View diff** button. It opens `DiffModal.tsx`, a native modal `<dialog>` with the full diff in a
 scrollable body; Escape, the Close button, or a backdrop click dismisses it. Its state lives in
 `state/diff-preview.ts`, outside the message list, so streamed deltas cannot close it.
+
+Destructive actions confirm through `confirmAction()` from `state/confirm.ts`: it returns a `Promise<boolean>` resolved
+by the single `ConfirmDialog.tsx` mounted in the router root — a compact, centered native `<dialog>` with just Cancel
+and Confirm. Never use `window.confirm`/`globalThis.confirm` (unstylable browser popup).
 
 Media produced by a run (screenshots, recordings) is hoisted to the bundle itself and stays visible whether or not the
 bundle is expanded — it is proof of work, not a detail. The gallery dedupes artifacts by id across the run's calls.

@@ -17,6 +17,7 @@ import { startChat } from "#/api/open-chat.ts";
 import { addWorkspace } from "#/api/workspaces.ts";
 import { queryKeys } from "#/api/query-client.ts";
 import { formatExactTime, formatRelativeTime, formatTokens, threadPreview } from "#/state/format.ts";
+import { confirmAction } from "#/state/confirm.ts";
 import { setTheme, theme } from "#/state/theme.ts";
 import { setSidebarOpen } from "#/state/panels.ts";
 import { VERSION } from "#/version.ts";
@@ -162,12 +163,15 @@ export function Sidebar(props: {
 		void navigate({ to: "/w/$token", params: { token: encodeWorkspaceToken(path) } });
 	}
 
-	function hideWorkspace(workspace: WorkspaceSummary): void {
+	async function hideWorkspace(workspace: WorkspaceSummary): Promise<void> {
 		const name = workspaceName(workspace.cwd);
-		const confirmed = globalThis.confirm(
-			`Hide "${name}"? Its threads are kept and stay reachable, and the workspace comes back ` +
-				`if you add it again or start a chat in it.`,
-		);
+		const confirmed = await confirmAction({
+			title: `Hide "${name}"?`,
+			message:
+				"Its threads are kept and stay reachable, and the workspace comes back if you add it again or start " +
+				"a chat in it.",
+			confirmLabel: "Hide workspace",
+		});
 		if (confirmed) remove.mutate(workspace.cwd);
 	}
 
@@ -271,7 +275,7 @@ export function Sidebar(props: {
 											class="workspace-remove"
 											title="Hide workspace (threads are kept)"
 											disabled={remove.isPending}
-											onClick={() => hideWorkspace(workspace)}
+											onClick={() => void hideWorkspace(workspace)}
 										>
 											×
 										</button>
