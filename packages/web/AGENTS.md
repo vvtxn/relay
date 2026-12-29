@@ -38,6 +38,7 @@ web/
     │   ├── format.ts      # Relative/exact timestamps, thread previews, run-phase labels
     │   └── theme.ts       # Palette preference (persisted; dark default)
     ├── pages/
+    │   ├── OnboardingPage.tsx # First-run setup: welcome → connect provider → ready (gated until configured)
     │   ├── OverviewPage.tsx # Root command hub: hero composer, continue card + recent threads, workspace cards
     │   ├── WorkspacePage.tsx# One workspace's threads; new chat; missing/unknown states
     │   ├── SessionPage.tsx# Hydrates session, starts stream, composes the shell
@@ -45,6 +46,8 @@ web/
     └── components/
         ├── AppShell.tsx        # Shared sidebar + main-pane frame for all pages
         ├── Sidebar.tsx         # Workspace switcher, session list, new chat, footer (status/usage/settings/theme)
+        ├── ProviderConnections.tsx # Provider cards + OAuth/API-key flows, shared by onboarding and Settings
+        ├── CustomEndpointCard.tsx  # Custom OpenAI/Anthropic endpoint form, shared by onboarding and Settings
         ├── ChatView.tsx        # Message list + in-flight draft + auto-scroll
         ├── MessageView.tsx     # Turn with an `info` (user) or `brand` (agent) left border, tool panel below
         ├── Markdown.tsx        # markdown-it token stream → Solid vnodes (no innerHTML)
@@ -124,6 +127,23 @@ There is no sign-in UI or auth state: the server resolves every request to the m
 app boots straight into the overview and every API call is unauthenticated from the browser's point of view. Route
 loaders never redirect on 401; genuine connectivity failures render `BootError` in place.
 
+### Onboarding (`/onboarding`)
+
+The app is hard-gated on a usable model connection: the shared `hasSelectedCredential` rule
+(`@vvtxn/relay/core/llm-presets.ts`) drives both `isLlmConfigured` in `api/settings.ts` and the CLI's `apiKeyStatus`.
+Every app route loader (`/`, `/w/$token`, `/s/$sessionId`, settings) calls `ensureConfigured`, which redirects
+unconfigured visitors to `/onboarding` with `?next=<path>`; `RootLayout` repeats the check reactively so disconnecting
+the last provider in Settings sends the tab back to onboarding. Fetch failures fall through so pages can show their own
+connectivity errors.
+
+`pages/OnboardingPage.tsx` is a full-screen flow outside `AppShell`: **Welcome → Connect → Ready**. `Connect` reuses
+`ProviderConnections` (subscription OAuth/paste flows and API-key cards) plus `CustomEndpointCard` under a disclosure;
+a successful connection auto-advances to `Ready`, which shows the effective default model and an **Open Relay** action
+(or, for `?from=cli`, the "return to your terminal" message). Steps replace the single onboarding history entry — the
+in-page Back button moves steps, browser Back never re-enters an old step — and the completion navigation replaces
+history to `next` or `/`. The CLI's `ensureApiKey` opens `/onboarding?from=cli` and still resumes the TUI as soon as the
+credential is saved.
+
 ### Theming
 
 `packages/relay/core/theme.ts` is the single source of tokens; the CLI keeps a mutable CLI-local copy in
@@ -159,7 +179,9 @@ polls settings until the credential appears. Cancelling a pending sign-in calls 
 so the server's loopback listener closes instead of holding the port until its timeout.
 `PUT/DELETE /api/connections/:preset` manage API-key presets without
 touching the default selection. Credentials are encrypted server-side per user; the settings payload exposes only
-`connections: { preset, kind, hint, expiresAt, accountId }[]` and never the secret.
+`connections: { preset, kind, hint, expiresAt, accountId }[]` and never the secret. The cards and OAuth/key state live
+in `components/ProviderConnections.tsx` and the custom endpoint form in `components/CustomEndpointCard.tsx`, shared by
+Settings and onboarding.
 
 The default-model section reads `GET /api/models` (no preset), which returns one group per connected subscription.
 Saving writes the preset/model/context through `PUT /api/settings`. The form re-hydrates only when the saved payload
@@ -167,11 +189,11 @@ actually changes, so background refetches never clobber unsaved edits.
 
 In-app entry point (the sidebar footer's Settings row) opens the **nested overlay** `/s/:sessionId/settings`: the chat stays
 mounted and its stream connected behind it, so opening/closing settings is instant and nothing is lost. The standalone
-`/settings` route serves CLI deep links (the CLI blocks until a connection is set) and overview/workspace entry points;
-its **Back** button returns through router history when the page was opened inside the app, and otherwise falls back to
-the last opened session (`relay.sessionId` in localStorage) or the boot flow. Route-loader failures render an in-place
-error state instead of redirecting to `/`, so a transient refetch (or a pruned session) can never eject an open settings
-overlay.
+`/settings` route serves overview/workspace entry points (and requires a configured connection); its **Back** button
+returns through router history when the page was opened inside the app, otherwise the overview. It never guesses at a
+stored session id (the old `relay.sessionId` fallback could open a pruned thread and strand the user on the session
+error page). Route-loader failures render an in-place error state instead of redirecting to `/`, so a transient refetch
+(or a pruned session) can never eject an open settings overlay.
 
 ### Thread model selector
 

@@ -257,6 +257,19 @@ export function presetNeedsCredential(preset: LlmPreset | undefined): boolean {
 	return preset.auth === "api-key" || preset.auth === "oauth";
 }
 
+/**
+ * Whether the selected preset has a stored credential. This is the single
+ * "Relay is configured" rule shared by the browser setup gate and the CLI's
+ * startup wait, so both agree on when a run can use a model.
+ */
+export function hasSelectedCredential(
+	selection: { preset: string } | null | undefined,
+	connections: readonly { preset: string }[] | null | undefined,
+): boolean {
+	if (!selection || !connections) return false;
+	return connections.some((connection) => connection.preset === selection.preset);
+}
+
 /** The pseudo-preset representing the server's configured default. */
 export function defaultPreset(defaults: LlmDefaults): LlmPreset {
 	return {

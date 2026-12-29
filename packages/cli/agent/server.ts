@@ -33,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { spawnDetached } from "@vvtxn/relay/core/command.ts";
 import type { HealthResponse, SettingsResponse } from "@vvtxn/client/protocol.ts";
 import { relayEnv } from "@vvtxn/relay/core/env-file.ts";
+import { hasSelectedCredential } from "@vvtxn/relay/core/llm-presets.ts";
 import {
 	RELAY_SOURCE_ROOT_VAR,
 	relayBaseDir,
@@ -596,8 +597,7 @@ export async function apiKeyStatus(serverUrl: string): Promise<ApiKeyStatus> {
 		const body = (await response.json()) as Partial<SettingsResponse> | null;
 		// A malformed body counts as "missing": the TUI can only be entered once a
 		// connection is confirmed, and the user can always reconnect it.
-		const selected = body?.llm?.preset;
-		const connected = body?.connections?.some((connection) => connection.preset === selected) ?? false;
+		const connected = hasSelectedCredential(body?.llm, body?.connections);
 		if (connected) return { status: "configured" };
 		const label = body?.effective?.label;
 		return { status: "missing", ...(label ? { label } : {}) };
@@ -607,9 +607,9 @@ export async function apiKeyStatus(serverUrl: string): Promise<ApiKeyStatus> {
 }
 
 /**
- * The agent cannot run without an LLM API key, and the key is only ever entered
- * in the web Settings page. Open that page and wait for the key to be saved, so
- * the terminal never drops into the TUI in an unusable state.
+ * The agent cannot run without a model connection, entered only in the
+ * browser's onboarding flow. Open setup and wait for the connection to be
+ * saved, so the terminal never drops into the TUI in an unusable state.
  */
 export async function ensureApiKey(state: ServerState): Promise<void> {
 	const status = await apiKeyStatus(state.url);
@@ -621,10 +621,10 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 		);
 	}
 
-	const settingsUrl = new URL("/settings", state.webUrl || state.url).toString();
+	const onboardingUrl = new URL("/onboarding?from=cli", state.webUrl || state.url).toString();
 	const label = status.label ? ` for ${status.label}` : "";
-	console.log(`No model connection configured${label}. Opening ${settingsUrl} — connect one to continue.`);
-	openBrowser(settingsUrl);
+	console.log(`No model connection configured${label}. Opening ${onboardingUrl} — connect one to continue.`);
+	openBrowser(onboardingUrl);
 
 	const deadline = Date.now() + API_KEY_TIMEOUT_MS;
 	let warned = false;
@@ -643,7 +643,7 @@ export async function ensureApiKey(state: ServerState): Promise<void> {
 		}
 	}
 	throw new Error(
-		`Timed out waiting for a model connection. Connect one in the web Settings page, then run \`${relayCommand()}\` again.`,
+		`Timed out waiting for a model connection. Connect one in Relay's browser setup, then run \`${relayCommand()}\` again.`,
 	);
 }
 

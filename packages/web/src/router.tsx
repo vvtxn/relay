@@ -1,3 +1,4 @@
+import { createEffect } from "solid-js";
 import {
 	createRootRoute,
 	createRoute,
@@ -6,7 +7,10 @@ import {
 	Link,
 	Outlet,
 	redirect,
+	useLocation,
+	useNavigate,
 } from "@tanstack/solid-router";
+import { useQuery } from "@tanstack/solid-query";
 import { decodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
 import { queryClient } from "#/api/query-client.ts";
 import {
@@ -18,8 +22,10 @@ import {
 	workspaceQuery,
 	workspacesQuery,
 } from "#/api/queries.ts";
+import { isLlmConfigured } from "#/api/settings.ts";
 import { BootScreen } from "#/components/BootScreen.tsx";
 import { ConfirmDialog } from "#/components/ConfirmDialog.tsx";
+import { OnboardingPage, validateOnboardingSearch } from "#/pages/OnboardingPage.tsx";
 import { OverviewPage } from "#/pages/OverviewPage.tsx";
 import { SessionSettingsRoute, SettingsPage, type SettingsSectionId } from "#/pages/SettingsPage.tsx";
 import { WorkspacePage } from "#/pages/WorkspacePage.tsx";
@@ -33,6 +39,21 @@ import { WorkspacePage } from "#/pages/WorkspacePage.tsx";
 const SessionPage = lazyRouteComponent(() => import("#/pages/SessionPage.tsx"), "SessionPage");
 
 function RootLayout() {
+	const navigate = useNavigate();
+	const location = useLocation();
+	// Reactive safety net: loaders gate the first visit, and this redirects
+	// immediately if the last provider is disconnected while the app is open.
+	const settings = useQuery(() => ({ ...settingsQuery, deferStream: true }));
+	createEffect(() => {
+		const data = settings.data;
+		if (!data || location().pathname === "/onboarding") return;
+		if (isLlmConfigured(data)) return;
+		void navigate({
+			to: "/onboarding",
+			search: location().href === "/" ? {} : { next: location().href },
+			replace: true,
+		});
+	});
 	return (
 		<>
 			<Outlet />
@@ -42,6 +63,20 @@ function RootLayout() {
 }
 
 const rootRoute = createRootRoute({ component: RootLayout });
+
+/**
+ * Redirect unconfigured visitors to setup before a route renders, preserving
+ * the intended destination. Fetch failures fall through so pages can show
+ * their own connectivity errors.
+ */
+async function ensureConfigured(href: string): Promise<void> {
+	const settings = await queryClient.ensureQueryData(settingsQuery).catch(() => undefined);
+	if (!settings || isLlmConfigured(settings)) return;
+	throw redirect({
+		to: "/onboarding",
+		search: href === "/" ? {} : { next: href },
+	});
+}
 
 /**
  * Warm every query the settings panel reads (per-user settings and the Models
@@ -65,6 +100,11 @@ function validateSettingsSearch(search: Record<string, unknown>): { section?: Se
 const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
+	loader: {
+		handler: async ({ location }) => {
+			await ensureConfigured(location.href);
+		},
+	},
 	component: OverviewPage,
 });
 
@@ -72,7 +112,8 @@ const workspaceRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/w/$token",
 	loader: {
-		handler: async ({ params }) => {
+		handler: async ({ params, location }) => {
+			await ensureConfigured(location.href);
 			const cwd = decodeWorkspaceToken(params.token);
 			if (!cwd) throw redirect({ to: "/" });
 			// Warm the shell and pane data; `intent` preloading warms this on link
@@ -101,7 +142,8 @@ const sessionRoute = createRoute({
 		// entries — a just-created session, or one still streaming — resolve
 		// without a request; a detached session is refetched because its stream
 		// is the only thing that saw events while it was away.
-		handler: async ({ params }) => {
+		handler: async ({ params, location }) => {
+			await ensureConfigured(location.href);
 			// Warm everything the shell reads before the route commits. Solid's
 			// resource-backed queries suspend the nearest Suspense boundary while
 			// their data is undefined, and the router's boundary fallback is the
@@ -174,9 +216,24 @@ const sessionSettingsRoute = createRoute({
 	loader: {
 		// Warm the overlay's data before it commits so opening it from a thread
 		// never shows the Suspense fallback.
-		handler: () => warmSettingsRoute(),
+		handler: async ({ location }) => {
+			await ensureConfigured(location.href);
+			await warmSettingsRoute();
+		},
 	},
 	component: SessionSettingsRoute,
+});
+
+const onboardingRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/onboarding",
+	validateSearch: validateOnboardingSearch,
+	loader: {
+		handler: async () => {
+			await queryClient.ensureQueryData(settingsQuery).catch(() => undefined);
+		},
+	},
+	component: OnboardingPage,
 });
 
 const settingsRoute = createRoute({
@@ -184,14 +241,18 @@ const settingsRoute = createRoute({
 	path: "/settings",
 	validateSearch: validateSettingsSearch,
 	loader: {
-		// Standalone settings (CLI deep links, workspace/session entry points).
-		handler: () => warmSettingsRoute(),
+		// Standalone settings (sidebar/overview entry points).
+		handler: async ({ location }) => {
+			await ensureConfigured(location.href);
+			await warmSettingsRoute();
+		},
 	},
 	component: SettingsPage,
 });
 
 const routeTree = rootRoute.addChildren([
 	indexRoute,
+	onboardingRoute,
 	workspaceRoute,
 	sessionRoute.addChildren([sessionSettingsRoute]),
 	settingsRoute,

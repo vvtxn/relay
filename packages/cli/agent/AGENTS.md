@@ -129,7 +129,8 @@ the explicit form: it opens the session, scopes the TUI to its canonical cwd, an
 auth step — the server resolves every request to the machine's local identity.
 `--workspace` is validated and registered server-side at this point; the server's
 canonical path becomes `RELAY_CLI_WORKSPACE`. It then checks `/api/settings` — if the default selection has no connected
-credential it opens the web Settings page and waits (`ensureApiKey`), so the TUI never starts in an unusable state.
+credential it opens the browser onboarding flow (`/onboarding?from=cli`) and waits (`ensureApiKey`), so the TUI never
+starts in an unusable state. The browser gate uses the same shared `hasSelectedCredential` rule.
 `prepareTheme()` then resolves the palette (querying the terminal in `auto` mode), `prepareGraphics()` resolves image
 support (env hints, else a kitty-protocol probe), and only afterwards is `app.tsx` imported. `bootstrap()`
 then health-checks the server, fetches `/api/config`, and resolves the initial session for the effective
@@ -185,9 +186,10 @@ falls back to the built-in dark theme (or light when `COLORFGBG` suggests a ligh
 be set before `app.tsx` loads: components capture some tokens at module load and markdown caches parsed segments. Tool
 colors are getters so they still track the active object; don't add new module-level token captures.
 
-The LLM API key is stored per user, encrypted at rest (local files by default), and set from the web app's Settings
-page. The CLI never prompts for one: at startup (`ensureApiKey`) it opens the Settings page and waits until a key is
-saved, so the TUI cannot start without one.
+The LLM API key is stored per user, encrypted at rest (local files by default), and set from the browser onboarding
+flow (`/onboarding?from=cli`) or Settings. The CLI never prompts for one: at startup (`ensureApiKey`) it opens
+onboarding and waits until a credential for the selected preset is saved, so the TUI cannot start without one. It
+resumes as soon as that connection exists; the browser's Ready step is just confirmation.
 
 ### UI Components
 

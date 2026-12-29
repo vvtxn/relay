@@ -1,44 +1,20 @@
-import { createEffect, createSignal, For, onCleanup, Show, Suspense, type Component } from "solid-js";
+import { createEffect, createSignal, For, Show, Suspense, type Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/solid-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query";
-import type {
-	ConnectionStatus,
-	LlmPreset,
-	SettingsResponse,
-	UpdateSettingsRequest,
-	UsageDay,
-} from "@vvtxn/client/protocol.ts";
+import { useMutation, useQuery } from "@tanstack/solid-query";
+import type { LlmPreset, SettingsResponse, UpdateSettingsRequest, UsageDay } from "@vvtxn/client/protocol.ts";
+import { CUSTOM_PRESET_ID, DEFAULT_PRESET_ID } from "@vvtxn/relay/core/llm-presets.ts";
 import { modelCatalogQuery, settingsQuery, usageQuery } from "#/api/queries.ts";
-import {
-	cancelOAuth,
-	completeOAuth,
-	removeConnection,
-	setConnection,
-	startOAuth,
-	updateSettings,
-} from "#/api/mutations.ts";
-import { readStoredSessionId } from "#/api/storage.ts";
-import { queryKeys } from "#/api/query-client.ts";
+import { updateSettings } from "#/api/mutations.ts";
+import { useInvalidateSettings } from "#/api/settings.ts";
+import { CustomEndpointCard } from "#/components/CustomEndpointCard.tsx";
+import { ProviderConnections } from "#/components/ProviderConnections.tsx";
 import { formatExactTime, formatRelativeTime, formatTokens } from "#/state/format.ts";
 
-type ProviderDraft = "openai" | "anthropic";
 export type SettingsSectionId = "connections" | "model" | "usage";
 
-const CUSTOM_PRESET = "custom";
-const DEFAULT_PRESET = "default";
-
-interface OAuthFlow {
-	preset: string;
-	provider: "anthropic" | "openai";
-	url: string;
-	flow: "paste" | "redirect";
-	instructions?: string;
-}
-
-function isConnectionPreset(preset: LlmPreset): boolean {
-	return preset.id !== DEFAULT_PRESET && preset.id !== CUSTOM_PRESET;
-}
+const CUSTOM_PRESET = CUSTOM_PRESET_ID;
+const DEFAULT_PRESET = DEFAULT_PRESET_ID;
 
 function modelLabel(preset: LlmPreset | undefined, modelId: string): string {
 	return preset?.models.find((model) => model.id === modelId)?.label ?? modelId;
@@ -46,18 +22,6 @@ function modelLabel(preset: LlmPreset | undefined, modelId: string): string {
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
-}
-
-/** Invalidates every query affected by an LLM settings write. */
-function useInvalidateSettings(): () => Promise<void> {
-	const queryClient = useQueryClient();
-	return async () => {
-		await Promise.all([
-			queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
-			queryClient.invalidateQueries({ queryKey: queryKeys.config }),
-			queryClient.invalidateQueries({ queryKey: queryKeys.modelCatalog }),
-		]);
-	};
 }
 
 /* ------------------------------------------------------------------ */
@@ -139,258 +103,8 @@ function SectionHeader(props: {
 /* Connections                                                         */
 /* ------------------------------------------------------------------ */
 
-interface ConnectionCardProps {
-	preset: LlmPreset;
-	connection: ConnectionStatus | undefined;
-	draft: string;
-	connecting: boolean;
-	connectPending: boolean;
-	disconnectPending: boolean;
-	onDraft: (value: string) => void;
-	onConnect: () => void;
-	onDisconnect: () => void;
-	onBeginSignIn: () => void;
-	flow: OAuthFlow | undefined;
-	oauthCode: string;
-	onOAuthCode: (value: string) => void;
-	onFinishOAuth: () => void;
-	finishPending: boolean;
-	onCancelOAuth: () => void;
-}
-
-function ConnectionCard(props: ConnectionCardProps) {
-	const apiKeyForm = (placeholder: string, submitLabel: string) => (
-		<form
-			class="connection-form"
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (!props.draft.trim()) return;
-				props.onConnect();
-			}}
-		>
-			<input
-				class="input"
-				type="password"
-				autocomplete="new-password"
-				placeholder={placeholder}
-				value={props.draft}
-				onInput={(event) => props.onDraft(event.currentTarget.value)}
-			/>
-			<button type="submit" class="btn primary" disabled={props.connectPending || !props.draft.trim()}>
-				{submitLabel}
-			</button>
-		</form>
-	);
-
-	return (
-		<div class="connection-card">
-			<div class="connection-head">
-				<span class="connection-mark" aria-hidden="true">
-					{props.preset.label.slice(0, 1)}
-				</span>
-				<div class="connection-copy">
-					<span class="connection-name">{props.preset.label}</span>
-					<Show when={props.connection} fallback={<span class="connection-badge off">Not connected</span>}>
-						{(current) => (
-							<span class="connection-badge on">
-								<span class="connection-dot" />
-								Connected{current().hint ? ` · ${current().hint}` : ""}
-							</span>
-						)}
-					</Show>
-				</div>
-				<Show when={props.connection}>
-					<button
-						type="button"
-						class="btn ghost connection-action"
-						disabled={props.disconnectPending}
-						onClick={props.onDisconnect}
-					>
-						Disconnect
-					</button>
-				</Show>
-			</div>
-			<Show when={props.preset.hint}>{(hint) => <p class="settings-hint">{hint()}</p>}</Show>
-
-			<div class="connection-footer">
-				<Show when={props.preset.auth === "api-key" && !props.connection}>
-					{apiKeyForm(`Paste your ${props.preset.label} API key`, "Connect")}
-				</Show>
-
-				<Show when={props.preset.auth === "api-key" && props.connection}>
-					<details class="connection-replace">
-						<summary>Replace key</summary>
-						{apiKeyForm("Paste a new key", "Save")}
-					</details>
-				</Show>
-
-				<Show when={props.preset.auth === "oauth" && !props.connection}>
-					<div class="settings-actions">
-						<button
-							type="button"
-							class="btn primary"
-							disabled={props.connecting}
-							onClick={props.onBeginSignIn}
-						>
-							{props.connecting ? "Opening…" : `Connect ${props.preset.label}`}
-						</button>
-					</div>
-				</Show>
-
-				<Show when={props.flow}>
-					{(active) => (
-						<div class="connection-flow">
-							<p class="settings-hint">{active().instructions}</p>
-							<a class="settings-link" href={active().url} target="_blank" rel="noreferrer noopener">
-								Open the sign-in page →
-							</a>
-							<Show when={active().flow === "paste"}>
-								<form
-									class="connection-form"
-									onSubmit={(event) => {
-										event.preventDefault();
-										if (!props.oauthCode.trim()) return;
-										props.onFinishOAuth();
-									}}
-								>
-									<input
-										class="input"
-										placeholder="Paste the code (code#state)"
-										value={props.oauthCode}
-										onInput={(event) => props.onOAuthCode(event.currentTarget.value)}
-									/>
-									<button
-										type="submit"
-										class="btn primary"
-										disabled={props.finishPending || !props.oauthCode.trim()}
-									>
-										{props.finishPending ? "Finishing…" : "Finish"}
-									</button>
-								</form>
-							</Show>
-							<Show when={active().flow === "redirect"}>
-								<p class="settings-hint">Waiting for the browser sign-in to complete…</p>
-								<div class="settings-actions">
-									<button type="button" class="btn ghost" onClick={props.onCancelOAuth}>
-										Cancel
-									</button>
-								</div>
-							</Show>
-						</div>
-					)}
-				</Show>
-			</div>
-		</div>
-	);
-}
-
 function ConnectionsSection() {
 	const settings = useQuery(() => settingsQuery);
-	const invalidate = useInvalidateSettings();
-
-	const [keyDrafts, setKeyDrafts] = createSignal<Record<string, string>>({});
-	const [message, setMessage] = createSignal("");
-	const [error, setError] = createSignal("");
-	const [connecting, setConnecting] = createSignal<string | null>(null);
-	const [oauthFlow, setOauthFlow] = createSignal<OAuthFlow | null>(null);
-	const [oauthCode, setOAuthCode] = createSignal("");
-
-	let pollToken = 0;
-	onCleanup(() => {
-		pollToken++;
-	});
-
-	const connectionFor = (preset: string): ConnectionStatus | undefined =>
-		settings.data?.connections.find((connection) => connection.preset === preset);
-	const presets = () => (settings.data?.presets ?? []).filter(isConnectionPreset);
-
-	const connectKey = useMutation(() => ({
-		mutationFn: (input: { preset: string; apiKey: string }) => setConnection(input.preset, input.apiKey),
-		onSuccess: async (_result, input) => {
-			const label = presets().find((preset) => preset.id === input.preset)?.label ?? input.preset;
-			setMessage(`${label} connected.`);
-			setError("");
-			setKeyDrafts((drafts) => ({ ...drafts, [input.preset]: "" }));
-			await invalidate();
-		},
-		onError: (cause) => {
-			setMessage("");
-			setError(errorMessage(cause));
-		},
-	}));
-
-	const disconnect = useMutation(() => ({
-		mutationFn: (preset: string) => removeConnection(preset),
-		onSuccess: async () => {
-			setMessage("Disconnected.");
-			setError("");
-			await invalidate();
-		},
-		onError: (cause) => {
-			setMessage("");
-			setError(errorMessage(cause));
-		},
-	}));
-
-	const finishOAuth = useMutation(() => ({
-		mutationFn: (input: { provider: string; code: string }) => completeOAuth(input.provider, input.code),
-		onSuccess: async () => {
-			setOauthFlow(null);
-			setOAuthCode("");
-			setMessage("Subscription connected.");
-			setError("");
-			await invalidate();
-		},
-		onError: (cause) => {
-			setError(errorMessage(cause));
-		},
-	}));
-
-	/** Best effort: drops the server's pending attempt and closes its listener. */
-	const cancelSignIn = useMutation(() => ({
-		mutationFn: (provider: string) => cancelOAuth(provider),
-	}));
-
-	async function beginSignIn(preset: LlmPreset): Promise<void> {
-		const provider = preset.oauth?.provider;
-		if (!provider) return;
-		setConnecting(preset.id);
-		setError("");
-		setMessage("");
-		setOAuthCode("");
-		try {
-			const start = await startOAuth(provider);
-			setOauthFlow({ preset: preset.id, provider, ...start });
-			globalThis.open(start.url, "_blank", "noopener,noreferrer");
-			if (start.flow === "redirect") {
-				const token = ++pollToken;
-				void pollForConnection(preset.id, token);
-			}
-		} catch (cause) {
-			setError(errorMessage(cause));
-		} finally {
-			setConnecting(null);
-		}
-	}
-
-	async function pollForConnection(preset: string, token: number): Promise<void> {
-		const deadline = Date.now() + 120_000;
-		while (Date.now() < deadline && token === pollToken) {
-			await new Promise((resolve) => setTimeout(resolve, 2_000));
-			if (token !== pollToken) return;
-			const result = await settings.refetch();
-			if (result.data?.connections.some((connection) => connection.preset === preset)) {
-				setOauthFlow(null);
-				setMessage("Subscription connected.");
-				await invalidate();
-				return;
-			}
-		}
-		if (token !== pollToken) return;
-		setOauthFlow(null);
-		setError("Timed out waiting for the provider. Try connecting again.");
-	}
-
 	return (
 		<section class="settings-section settings-wide">
 			<SectionHeader
@@ -404,65 +118,7 @@ function ConnectionsSection() {
 				}
 				metaOn={(settings.data?.connections.length ?? 0) > 0}
 			/>
-			<Show when={settings.isError}>
-				<p class="settings-error">Could not load your connections: {errorMessage(settings.error)}</p>
-			</Show>
-			<Show when={settings.data}>
-				<div class="connection-grid">
-					<For each={presets()}>
-						{(preset) => {
-							const connection = () => connectionFor(preset.id);
-							const draft = () => keyDrafts()[preset.id] ?? "";
-							const activeFlow = () => {
-								const current = oauthFlow();
-								return current?.preset === preset.id ? current : undefined;
-							};
-							return (
-								<ConnectionCard
-									preset={preset}
-									connection={connection()}
-									draft={draft()}
-									connecting={connecting() === preset.id}
-									connectPending={connectKey.isPending}
-									disconnectPending={disconnect.isPending}
-									onDraft={(value) => setKeyDrafts((drafts) => ({ ...drafts, [preset.id]: value }))}
-									onConnect={() => {
-										if (!draft().trim()) return;
-										connectKey.mutate({ preset: preset.id, apiKey: draft().trim() });
-									}}
-									onDisconnect={() => disconnect.mutate(preset.id)}
-									onBeginSignIn={() => void beginSignIn(preset)}
-									flow={activeFlow()}
-									oauthCode={oauthCode()}
-									onOAuthCode={setOAuthCode}
-									onFinishOAuth={() => {
-										const active = activeFlow();
-										if (!active || !oauthCode().trim()) return;
-										finishOAuth.mutate({
-											provider: active.provider,
-											code: oauthCode().trim(),
-										});
-									}}
-									finishPending={finishOAuth.isPending}
-									onCancelOAuth={() => {
-										const active = activeFlow();
-										pollToken++;
-										setOauthFlow(null);
-										setOAuthCode("");
-										if (active) cancelSignIn.mutate(active.provider);
-									}}
-								/>
-							);
-						}}
-					</For>
-				</div>
-				<Show when={error()}>
-					<p class="settings-error">{error()}</p>
-				</Show>
-				<Show when={!error() && message()}>
-					<p class="settings-ok">{message()}</p>
-				</Show>
-			</Show>
+			<ProviderConnections />
 		</section>
 	);
 }
@@ -1043,160 +699,6 @@ function UsageSection() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Custom endpoint (part of the Model section)                         */
-/* ------------------------------------------------------------------ */
-
-function CustomEndpointCard() {
-	const settings = useQuery(() => settingsQuery);
-	const invalidate = useInvalidateSettings();
-
-	const [provider, setProvider] = createSignal<ProviderDraft>("openai");
-	const [baseUrl, setBaseUrl] = createSignal("");
-	const [model, setModel] = createSignal("");
-	const [context, setContext] = createSignal("");
-	const [apiKey, setApiKey] = createSignal("");
-	const [status, setStatus] = createSignal("");
-	const [error, setError] = createSignal("");
-
-	let hydrated: SettingsResponse | undefined;
-	createEffect(() => {
-		const data = settings.data;
-		if (!data || data === hydrated) return;
-		hydrated = data;
-		if (data.llm.preset === CUSTOM_PRESET) {
-			setProvider(data.llm.provider === "anthropic" ? "anthropic" : "openai");
-			setBaseUrl(data.llm.baseURL ?? "");
-			setModel(data.llm.model ?? "");
-			setContext(data.llm.contextTokens ? String(data.llm.contextTokens) : "");
-		}
-	});
-
-	const save = useMutation(() => ({
-		mutationFn: (request: UpdateSettingsRequest) => updateSettings(request),
-		onSuccess: async () => {
-			setApiKey("");
-			setStatus("Saved. New threads use this endpoint.");
-			setError("");
-			await invalidate();
-		},
-		onError: (cause) => {
-			setStatus("");
-			setError(errorMessage(cause));
-		},
-	}));
-
-	function saveEndpoint(): void {
-		const tokenBudget = context().trim();
-		save.mutate({
-			preset: CUSTOM_PRESET,
-			provider: provider(),
-			baseURL: baseUrl().trim(),
-			model: model().trim(),
-			contextTokens: tokenBudget.length > 0 ? Number(tokenBudget) : null,
-			...(apiKey().trim() ? { apiKey: apiKey().trim() } : {}),
-		});
-	}
-
-	return (
-		<div class="settings-card">
-			<div class="settings-subhead">
-				<span class="settings-subhead-title">Custom endpoint</span>
-				<span class="settings-subhead-desc">
-					Point Relay at any OpenAI-compatible or Anthropic Messages endpoint. Saving here also makes it the
-					default for new threads.
-				</span>
-			</div>
-			<div class="settings-form-grid">
-				<div class="settings-field">
-					<label class="settings-field-label" for="relay-provider">
-						API family
-					</label>
-					<select
-						id="relay-provider"
-						class="input settings-select"
-						value={provider()}
-						onChange={(event) => setProvider(event.currentTarget.value as ProviderDraft)}
-					>
-						<option value="openai">OpenAI-compatible</option>
-						<option value="anthropic">Anthropic Messages</option>
-					</select>
-				</div>
-				<div class="settings-field">
-					<label class="settings-field-label" for="relay-model-text">
-						Model id
-					</label>
-					<input
-						id="relay-model-text"
-						class="input"
-						placeholder="model-id"
-						value={model()}
-						onInput={(event) => setModel(event.currentTarget.value)}
-					/>
-				</div>
-				<div class="settings-field wide">
-					<label class="settings-field-label" for="relay-base-url">
-						Base URL
-					</label>
-					<input
-						id="relay-base-url"
-						class="input"
-						type="url"
-						placeholder="https://example.com/v1"
-						value={baseUrl()}
-						onInput={(event) => setBaseUrl(event.currentTarget.value)}
-					/>
-				</div>
-				<div class="settings-field">
-					<label class="settings-field-label" for="relay-context">
-						Context tokens (optional)
-					</label>
-					<input
-						id="relay-context"
-						class="input"
-						type="number"
-						min="4096"
-						step="1024"
-						placeholder="e.g. 128000"
-						value={context()}
-						onInput={(event) => setContext(event.currentTarget.value)}
-					/>
-				</div>
-				<div class="settings-field">
-					<label class="settings-field-label" for="relay-custom-key">
-						API key
-					</label>
-					<input
-						id="relay-custom-key"
-						class="input"
-						type="password"
-						autocomplete="new-password"
-						placeholder="Paste a key to replace the saved one"
-						value={apiKey()}
-						onInput={(event) => setApiKey(event.currentTarget.value)}
-					/>
-				</div>
-			</div>
-			<div class="settings-actions">
-				<button
-					type="button"
-					class="btn primary"
-					disabled={save.isPending || !baseUrl().trim() || !model().trim()}
-					onClick={saveEndpoint}
-				>
-					{save.isPending ? "Saving…" : "Save endpoint"}
-				</button>
-			</div>
-			<Show when={error()}>
-				<p class="settings-error">{error()}</p>
-			</Show>
-			<Show when={!error() && status()}>
-				<p class="settings-ok">{status()}</p>
-			</Show>
-		</div>
-	);
-}
-
-/* ------------------------------------------------------------------ */
 /* Panel                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -1344,10 +846,9 @@ export function SessionSettingsRoute() {
 }
 
 /**
- * Standalone page (CLI deep link to `/settings`, or the sidebar/overview).
- * Returns to wherever the user came from when settings was opened inside the
- * app; a direct deep link falls back to the last chat opened in this browser,
- * then to the boot flow.
+ * Standalone page (sidebar/overview entry points). Returns to wherever the
+ * user came from when settings was opened inside the app; a direct visit falls
+ * back to the overview rather than guessing at a stored session.
  */
 export function SettingsPage() {
 	const navigate = useNavigate();
@@ -1356,11 +857,6 @@ export function SettingsPage() {
 	const onBack = () => {
 		if (router.history.canGoBack()) {
 			router.history.back();
-			return;
-		}
-		const sessionId = readStoredSessionId();
-		if (sessionId) {
-			void navigate({ to: "/s/$sessionId", params: { sessionId } });
 			return;
 		}
 		void navigate({ to: "/" });
