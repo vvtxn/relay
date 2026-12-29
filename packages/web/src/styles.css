@@ -1,7 +1,47 @@
+@font-face {
+	font-family: "Ioskeley Mono";
+	src: url("./fonts/IoskeleyMono-Regular.woff2") format("woff2");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Ioskeley Mono";
+	src: url("./fonts/IoskeleyMono-Medium.woff2") format("woff2");
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Ioskeley Mono";
+	src: url("./fonts/IoskeleyMono-SemiBold.woff2") format("woff2");
+	font-weight: 600;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Ioskeley Mono";
+	src: url("./fonts/IoskeleyMono-Bold.woff2") format("woff2");
+	font-weight: 700;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Ioskeley Mono";
+	src: url("./fonts/IoskeleyMono-Italic.woff2") format("woff2");
+	font-weight: 400;
+	font-style: italic;
+	font-display: swap;
+}
+
 :root {
 	color-scheme: dark;
-	/* System monospace stack, matching the terminal default. */
-	--relay-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+	/* Self-hosted Ioskeley Mono; system stack is the fallback. */
+	--relay-font-mono: "Ioskeley Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 /*

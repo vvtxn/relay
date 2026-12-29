@@ -131,8 +131,9 @@ applies `--relay-*` custom properties and `color-scheme` to `document.documentEl
 `state/theme.ts` holds the persisted preference (localStorage key `relay.theme`, dark default) and is applied before the
 first render in `main.tsx`; `styles.css` only references those variables — never hardcode colors.
 
-Typography uses the system monospace stack (`--relay-font-mono` in `styles.css`), matching the terminal default. No
-font files are bundled or loaded at runtime.
+Typography self-hosts **Ioskeley Mono** (`packages/web/src/fonts/`, OFL 1.1) through `@font-face` in `styles.css`
+(Regular/Medium/SemiBold/Bold + Italic) with the system monospace stack as fallback (`--relay-font-mono`). Ligatures
+stay enabled. The TUI renders with the terminal's configured font; the README recommends Ioskeley Mono there too.
 
 ### Settings (`/s/:sessionId/settings` and `/settings`)
 

@@ -157,8 +157,9 @@ just addresses: the installed binary prefers `7433`, a source instance prefers `
 actual port as a lease so the browser origin stays stable across restarts. If a preferred port is occupied, the CLI picks
 a free loopback port instead of failing; `RELAY_PORT` pins a port for that run.
 
-Both clients use the system monospace stack. The terminal renders with whatever font you configured there; the browser
-uses `ui-monospace` with common monospace fallbacks.
+The browser self-hosts Ioskeley Mono (SIL OFL 1.1, ligatures enabled) with the system monospace stack as fallback. The
+terminal renders with whatever font you configured there; the TUI is designed around
+[Ioskeley Mono](https://github.com/ahatem/IoskeleyMono) if you want the same look in both clients.
 
 Foreground server:
 
