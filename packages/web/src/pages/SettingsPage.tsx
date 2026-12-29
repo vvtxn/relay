@@ -21,7 +21,6 @@ import {
 import { readStoredSessionId } from "#/api/storage.ts";
 import { queryKeys } from "#/api/query-client.ts";
 import { formatExactTime, formatRelativeTime, formatTokens } from "#/state/format.ts";
-import { VERSION } from "#/version.ts";
 
 type ProviderDraft = "openai" | "anthropic";
 export type SettingsSectionId = "connections" | "model" | "usage";
@@ -1243,7 +1242,6 @@ export function SettingsPanel(props: { onBack: () => void; initialSection?: Sett
 					<span>Back</span>
 				</button>
 				<span class="settings-title">Settings</span>
-				<span class="settings-version">v{VERSION}</span>
 			</header>
 
 			<div class="settings-layout">

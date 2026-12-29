@@ -12,7 +12,6 @@ import { SessionInspector } from "#/components/SessionInspector.tsx";
 import { ensureSession, startStream, stopStream } from "#/state/session.ts";
 import { inspectorOpen } from "#/state/panels.ts";
 import { rememberWorkspace, setHomeDir } from "#/state/workspace.ts";
-import { VERSION } from "#/version.ts";
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -82,7 +81,7 @@ export function SessionPage() {
 						<StatusBar branch={session.data!.branch} />
 						<div class="session-stage">
 							<div class="session-pane">
-								<ChatView sessionId={sessionId()} model={config.data!.model} version={VERSION} />
+								<ChatView sessionId={sessionId()} model={config.data!.model} />
 								<Composer sessionId={sessionId()} defaultModel={config.data!.model} />
 							</div>
 							<SessionInspector sessionId={sessionId()} open={inspectorOpen()} />

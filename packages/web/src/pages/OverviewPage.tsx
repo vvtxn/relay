@@ -26,7 +26,6 @@ import {
 	setHomeDir,
 	workspaceName,
 } from "#/state/workspace.ts";
-import { VERSION } from "#/version.ts";
 
 type ReadyBoot = BootResult;
 
@@ -136,7 +135,6 @@ function OverviewHero(props: { model: string; workspaces: number; threads: numbe
 			<div class="overview-hero-copy">
 				<div class="overview-hero-mark">
 					<span class="overview-wordmark">RELAY</span>
-					<span class="overview-version">v{VERSION}</span>
 				</div>
 				<p class="overview-tagline">Coding agent on your workspaces · {modelLabel()}</p>
 				<div class="overview-stats">

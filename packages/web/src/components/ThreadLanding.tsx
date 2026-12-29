@@ -18,7 +18,7 @@ export function ThreadLanding(props: {
 	title: string;
 	subtitle: JSX.Element;
 	steps?: LandingStep[];
-	/** Small meta row under the subtitle (version, model, …). */
+	/** Small meta row under the subtitle (model, …). */
 	meta?: JSX.Element;
 	/** Optional call to action, e.g. a New chat button. */
 	action?: JSX.Element;

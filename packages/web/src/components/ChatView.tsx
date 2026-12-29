@@ -14,7 +14,7 @@ type ToolsBlock = Extract<TranscriptBlock, { kind: "tools" }>;
 const asMessage = (block: TranscriptBlock): MessageBlock | undefined => (block.kind === "message" ? block : undefined);
 const asTools = (block: TranscriptBlock): ToolsBlock | undefined => (block.kind === "tools" ? block : undefined);
 
-export function ChatView(props: { sessionId: string; model: string; version: string }) {
+export function ChatView(props: { sessionId: string; model: string }) {
 	let scrollRef: HTMLDivElement | undefined;
 	const blocks = createMemo(() => bundleTranscript(viewMessages(streamState())));
 	const [stuck, setStuck] = createSignal(true);
@@ -51,7 +51,6 @@ export function ChatView(props: { sessionId: string; model: string; version: str
 								subtitle="Describe a task below to start. Relay reads and edits inside this workspace and shows every step as it happens."
 								meta={
 									<div class="welcome-meta">
-										<span>v{props.version}</span>
 										<span>
 											{streamState().model?.label ??
 												streamState().model?.model.split("/").pop() ??

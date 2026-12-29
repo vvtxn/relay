@@ -1876,15 +1876,6 @@ body {
 	font-size: 0.8rem;
 }
 
-.settings-version {
-	color: var(--relay-text-faint, #606060);
-	font-size: 0.74rem;
-	font-variant-numeric: tabular-nums;
-	border: 1px solid var(--relay-border, #303030);
-	border-radius: 999px;
-	padding: 0.05rem 0.5rem;
-}
-
 /* Sidebar nav + content pane (Claude/ChatGPT-style settings layout) */
 
 .settings-layout {
@@ -3058,15 +3049,6 @@ body {
 	font-weight: 700;
 	letter-spacing: 0.32em;
 	text-indent: 0.02em;
-}
-
-.overview-version {
-	color: var(--relay-text-faint, #606060);
-	font-size: 0.7rem;
-	font-variant-numeric: tabular-nums;
-	border: 1px solid var(--relay-border, #303030);
-	border-radius: 999px;
-	padding: 0.02rem 0.45rem;
 }
 
 .overview-tagline {
