@@ -1,4 +1,4 @@
-# Relay v0.13.3
+# Relay v0.13.4
 
 A local coding agent with a terminal UI and a browser client.
 
