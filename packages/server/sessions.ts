@@ -5,6 +5,7 @@ import { realpath, stat } from "node:fs/promises";
 import { getGitBranch, validateWorkspacePath } from "@vvtxn/relay/core/workspace.ts";
 import { attempt, type StoreError } from "@vvtxn/relay/core/effect.ts";
 import { homeDir } from "@vvtxn/relay/core/paths.ts";
+import { getLlmPreset } from "@vvtxn/relay/core/llm-presets.ts";
 import type { SessionHandle } from "@vvtxn/relay/core/sessions/index.ts";
 import type { AttachmentRef } from "@vvtxn/relay/core/artifacts.ts";
 import type {
@@ -21,8 +22,7 @@ import type {
 } from "@vvtxn/client/protocol.ts";
 import type { RequestServices } from "./services.ts";
 import { BadRequestError, error, ForbiddenError, json, NotFoundError, readJsonBody, requestUrl } from "./http.ts";
-import { resolveSelection } from "./llm.ts";
-import { presetInfo, validatePresetModel } from "./llm.ts";
+import { resolveSelection, validatePresetModel } from "./llm.ts";
 import { RunConflictError } from "./run.ts";
 
 /**
@@ -237,7 +237,7 @@ export function handleSendMessage(
 		const clearModel = body.model === null;
 		const override = parseModelOverride(body.model);
 		if (override) {
-			const preset = presetInfo(services.config, override.preset);
+			const preset = getLlmPreset(override.preset);
 			if (!preset) return yield* Effect.fail(new BadRequestError(`Unknown preset "${override.preset}"`));
 			const modelError = validatePresetModel(preset, override.model);
 			if (modelError) return yield* Effect.fail(new BadRequestError(modelError));

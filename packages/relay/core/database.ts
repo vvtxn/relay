@@ -104,8 +104,6 @@ const SCHEMA = [
 		llm_api_key TEXT,
 		llm_api_key_hint TEXT,
 		llm_preset TEXT,
-		llm_provider TEXT,
-		llm_base_url TEXT,
 		llm_model TEXT,
 		llm_context_tokens INTEGER,
 		llm_key_preset TEXT,

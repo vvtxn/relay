@@ -166,22 +166,13 @@ export function effectiveKeyPreset(keyPreset: string | null): string {
 	return keyPreset ?? DEFAULT_PRESET_ID;
 }
 
-/** Retired preset ids are treated as unset when reading legacy stored settings. */
-export function normalizeStoredPreset(preset: string | null | undefined): string {
-	return !preset || preset === "custom" ? DEFAULT_PRESET_ID : preset;
-}
-
 function parseSettingsRow(row: Record<string, unknown> | undefined): UserLlmSettings {
 	if (!row) return { ...DEFAULT_USER_LLM_SETTINGS };
-	const rawPreset = typeof row.llm_preset === "string" && row.llm_preset ? row.llm_preset : DEFAULT_PRESET_ID;
-	const legacyCustom = rawPreset === "custom";
 	return {
-		preset: normalizeStoredPreset(rawPreset),
-		model: legacyCustom ? null : typeof row.llm_model === "string" && row.llm_model ? row.llm_model : null,
+		preset: typeof row.llm_preset === "string" && row.llm_preset ? row.llm_preset : DEFAULT_PRESET_ID,
+		model: typeof row.llm_model === "string" && row.llm_model ? row.llm_model : null,
 		contextTokens:
-			legacyCustom || typeof row.llm_context_tokens !== "number" || row.llm_context_tokens <= 0
-				? null
-				: row.llm_context_tokens,
+			typeof row.llm_context_tokens === "number" && row.llm_context_tokens > 0 ? row.llm_context_tokens : null,
 	};
 }
 
@@ -237,7 +228,6 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 	}
 
 	getCredential(userId: string, preset: string): Effect.Effect<LlmCredential | null, StoreError> {
-		if (preset === "custom") return Effect.succeed(null);
 		const cipher = this.cipher;
 		return sqlEffect(this.client, (sql) =>
 			Effect.gen(function* () {
@@ -277,13 +267,13 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 			Effect.gen(function* () {
 				const row = yield* readRow(sql, userId);
 				const credentials = parseCredentialMap(row?.llm_credentials);
-				const statuses = Object.entries(credentials)
-					.filter(([preset]) => preset !== "custom")
-					.map(([preset, record]) => credentialStatusFrom(preset, record));
+				const statuses = Object.entries(credentials).map(([preset, record]) =>
+					credentialStatusFrom(preset, record),
+				);
 				const legacy = asString(row?.llm_api_key);
 				if (legacy) {
 					const preset = effectiveKeyPreset(asString(row?.llm_key_preset));
-					if (preset !== "custom" && !credentials[preset]) {
+					if (!credentials[preset]) {
 						statuses.push({
 							preset,
 							kind: "api-key",

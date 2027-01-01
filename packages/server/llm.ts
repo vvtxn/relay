@@ -10,16 +10,12 @@ import type { LLMProvider } from "@vvtxn/relay/api/types.ts";
 import type { LlmCredential } from "@vvtxn/relay/core/auth/settings.ts";
 import {
 	availableLlmPresets,
-	DEFAULT_PRESET_ID,
 	defaultPreset,
-	getLlmPreset,
 	type LlmDefaults,
-	type LlmModelSelection,
 	type LlmPreset,
 	type LlmSelection,
 	type ResolvedLlm,
 	resolveLlmSelection,
-	resolveModelSelection,
 } from "@vvtxn/relay/core/llm-presets.ts";
 import type { ServerConfig } from "./config.ts";
 
@@ -51,11 +47,6 @@ export interface RunLlm {
 export interface RunLlmInput {
 	selection: LlmSelection;
 	credential: LlmCredential | null;
-}
-
-/** Resolves a per-thread model override against the server defaults. */
-export function resolveOverride(config: ServerConfig, override: LlmModelSelection): ResolvedLlm {
-	return resolveModelSelection(override, llmDefaults(config));
 }
 
 /**
@@ -120,10 +111,4 @@ export function validatePresetModel(preset: LlmPreset, model: string | null): st
 		return `Model "${model}" is not part of the ${preset.label} plan. Pick one of the listed models.`;
 	}
 	return null;
-}
-
-/** Looks up preset metadata, including the server-default pseudo-preset. */
-export function presetInfo(config: ServerConfig, presetId: string): LlmPreset | undefined {
-	if (presetId === DEFAULT_PRESET_ID) return defaultPreset(llmDefaults(config));
-	return getLlmPreset(presetId);
 }

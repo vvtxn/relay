@@ -9,11 +9,10 @@
 import { Effect } from "effect";
 import type { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { USER_AGENT } from "@vvtxn/relay/api/headers.ts";
-import type { LlmModelOption } from "@vvtxn/relay/core/llm-presets.ts";
+import { getLlmPreset, type LlmModelOption, type LlmPreset } from "@vvtxn/relay/core/llm-presets.ts";
 import type { ModelCatalogResponse, ModelGroup, ModelsResponse } from "@vvtxn/client/protocol.ts";
 import { BadRequestError, json, requestUrl } from "./http.ts";
 import type { RequestServices } from "./services.ts";
-import { presetInfo } from "./llm.ts";
 
 const CACHE_TTL_MS = 10 * 60_000;
 const FETCH_TIMEOUT_MS = 8_000;
@@ -57,7 +56,7 @@ export function handleListModels(
 			const connections = yield* services.userSettings.listCredentials(services.user.id);
 			const groups: ModelGroup[] = [];
 			for (const connection of connections) {
-				const preset = presetInfo(services.config, connection.preset);
+				const preset = getLlmPreset(connection.preset);
 				if (!preset) continue;
 				const { models, source } = yield* catalogModels(preset).pipe(
 					Effect.catchCause(() => Effect.succeed({ models: [...preset.models], source: "curated" as const })),
@@ -67,7 +66,7 @@ export function handleListModels(
 			return json({ groups } satisfies ModelCatalogResponse);
 		}
 
-		const preset = presetInfo(services.config, presetId);
+		const preset = getLlmPreset(presetId);
 		if (!preset) return yield* Effect.fail(new BadRequestError(`Unknown preset "${presetId}"`));
 		const { models, source } = yield* catalogModels(preset).pipe(
 			Effect.catchCause(() => Effect.succeed({ models: [...preset.models], source: "curated" as const })),
@@ -78,7 +77,7 @@ export function handleListModels(
 
 /** Cached live catalog for one preset, with the curated list as fallback. */
 function catalogModels(
-	preset: NonNullable<ReturnType<typeof presetInfo>>,
+	preset: LlmPreset,
 ): Effect.Effect<{ models: LlmModelOption[]; source: ModelsResponse["source"] }, never> {
 	return Effect.gen(function* () {
 		const catalog = preset.catalog;

@@ -18,7 +18,6 @@ import {
 	createKeyedSerializer,
 	credentialStatusFrom,
 	effectiveKeyPreset,
-	normalizeStoredPreset,
 	parseCredentialPayload,
 	parseCredentialRecords,
 	type CredentialStatus,
@@ -149,12 +148,12 @@ export class FileUserSettingsStore implements UserSettingsStore {
 			await this.dirReady;
 			const stored = await this.read(userId);
 			const credentials = stored?.credentials ?? {};
-			const statuses = Object.entries(credentials)
-				.filter(([preset]) => preset !== "custom")
-				.map(([preset, record]) => credentialStatusFrom(preset, record));
+			const statuses = Object.entries(credentials).map(([preset, record]) =>
+				credentialStatusFrom(preset, record),
+			);
 			if (stored?.apiKey) {
 				const preset = effectiveKeyPreset(stored.keyPreset ?? null);
-				if (preset !== "custom" && !credentials[preset]) {
+				if (!credentials[preset]) {
 					statuses.push({
 						preset,
 						kind: "api-key",
@@ -225,7 +224,6 @@ export class FileUserSettingsStore implements UserSettingsStore {
 		stored: StoredSettings | null,
 		preset: string,
 	): Promise<LlmCredential | null> {
-		if (preset === "custom") return null;
 		const record = stored?.credentials?.[preset];
 		if (record) {
 			const raw = await this.cipher.decrypt(record.secret, userSettingsAad(userId));
@@ -301,12 +299,9 @@ export class FileUserSettingsStore implements UserSettingsStore {
 }
 
 function parseStoredLlm(llm: StoredLlm | undefined): UserLlmSettings {
-	const rawPreset = typeof llm?.preset === "string" && llm.preset ? llm.preset : DEFAULT_PRESET_ID;
-	const legacyCustom = rawPreset === "custom";
 	return {
-		preset: normalizeStoredPreset(rawPreset),
-		model: legacyCustom || typeof llm?.model !== "string" || !llm.model ? null : llm.model,
-		contextTokens:
-			legacyCustom || typeof llm?.contextTokens !== "number" || llm.contextTokens <= 0 ? null : llm.contextTokens,
+		preset: typeof llm?.preset === "string" && llm.preset ? llm.preset : DEFAULT_PRESET_ID,
+		model: typeof llm?.model === "string" && llm.model ? llm.model : null,
+		contextTokens: typeof llm?.contextTokens === "number" && llm.contextTokens > 0 ? llm.contextTokens : null,
 	};
 }
