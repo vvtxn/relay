@@ -30,7 +30,6 @@ import type {
 	SetConnectionResponse,
 	SettingsResponse,
 	StatusResponse,
-	UpdateSettingsRequest,
 	UploadAttachmentResponse,
 	UsageResponse,
 	WorkspaceResponse,
@@ -65,7 +64,6 @@ export interface ApiShape {
 	workspace(): Effect.Effect<WorkspaceResponse, RelayError>;
 	getConfig(): Effect.Effect<ConfigResponse, RelayError>;
 	getSettings(): Effect.Effect<SettingsResponse, RelayError>;
-	updateSettings(settings: UpdateSettingsRequest): Effect.Effect<StatusResponse, RelayError>;
 	listModels(preset: string): Effect.Effect<ModelsResponse, RelayError>;
 	listModelCatalog(): Effect.Effect<ModelCatalogResponse, RelayError>;
 	getUsage(): Effect.Effect<UsageResponse, RelayError>;
@@ -110,7 +108,6 @@ export const ApiLive = (client: RelayClient): Layer.Layer<Api> =>
 		workspace: () => tryRelay(() => client.workspace()),
 		getConfig: () => tryRelay(() => client.getConfig()),
 		getSettings: () => tryRelay(() => client.getSettings()),
-		updateSettings: (settings) => tryRelay(() => client.updateSettings(settings)),
 		listModels: (preset) => tryRelay(() => client.listModels(preset)),
 		listModelCatalog: () => tryRelay(() => client.listModelCatalog()),
 		getUsage: () => tryRelay(() => client.getUsage()),

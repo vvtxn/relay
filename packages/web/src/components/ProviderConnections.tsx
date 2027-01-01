@@ -5,7 +5,6 @@ import { settingsQuery } from "#/api/queries.ts";
 import { useInvalidateSettings } from "#/api/settings.ts";
 import { cancelOAuth, completeOAuth, removeConnection, setConnection, startOAuth } from "#/api/mutations.ts";
 
-const CUSTOM_PRESET = "custom";
 const DEFAULT_PRESET = "default";
 
 interface OAuthFlow {
@@ -17,7 +16,7 @@ interface OAuthFlow {
 }
 
 function isConnectionPreset(preset: LlmPreset): boolean {
-	return preset.id !== DEFAULT_PRESET && preset.id !== CUSTOM_PRESET;
+	return preset.id !== DEFAULT_PRESET;
 }
 
 function errorMessage(error: unknown): string {

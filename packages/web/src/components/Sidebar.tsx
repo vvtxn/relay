@@ -4,7 +4,6 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/sol
 import type { WorkspaceSummary } from "@vvtxn/relay/core/sessions/index.ts";
 import { encodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
 import {
-	modelCatalogQuery,
 	sessionsQuery,
 	settingsQuery,
 	usageFooterQuery,
@@ -48,7 +47,7 @@ export function Sidebar(props: {
 	activeSessionId: string | null;
 	activeWorkspace: string | null;
 	open: boolean;
-	onOpenSettings: (section?: "connections" | "model" | "usage") => void;
+	onOpenSettings: (section?: "connections" | "usage") => void;
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -60,7 +59,6 @@ export function Sidebar(props: {
 	/** Warm the settings overlay on intent so opening it paints immediately. */
 	const prefetchSettings = () => {
 		void queryClient.prefetchQuery(settingsQuery);
-		void queryClient.prefetchQuery(modelCatalogQuery);
 	};
 	const prefetchUsage = () => {
 		prefetchSettings();

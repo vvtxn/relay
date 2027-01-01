@@ -14,8 +14,6 @@ import type { ProviderKind } from "#/api/types.ts";
 
 /** Server-default selection id (inherits `LLM_PROVIDER` / `LLM_BASE_URL` / `LLM_MODEL`). */
 export const DEFAULT_PRESET_ID = "default";
-/** User-supplied OpenAI-compatible or Anthropic endpoint. */
-export const CUSTOM_PRESET_ID = "custom";
 
 /** OpenCode Go gateway (subscription usage; requires a session header). */
 export const OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
@@ -92,10 +90,6 @@ export interface LlmPreset {
 /** A user's persisted, provider-independent selection. */
 export interface LlmSelection {
 	preset: string;
-	/** Only meaningful for `custom`; presets imply their provider. */
-	provider: ProviderKind | null;
-	/** Only meaningful for `custom`; presets imply their base URL. */
-	baseURL: string | null;
 	model: string | null;
 	/** Context window of the chosen model, learned from the catalog. */
 	contextTokens: number | null;
@@ -132,8 +126,6 @@ export interface ResolvedLlm {
 
 export const DEFAULT_LLM_SELECTION: LlmSelection = {
 	preset: DEFAULT_PRESET_ID,
-	provider: null,
-	baseURL: null,
 	model: null,
 	contextTokens: null,
 };
@@ -316,25 +308,6 @@ export function authStyleFor(preset: LlmPreset | undefined): LlmAuthStyle {
  */
 export function resolveLlmSelection(selection: LlmSelection, defaults: LlmDefaults): ResolvedLlm {
 	const presetId = selection.preset || DEFAULT_PRESET_ID;
-
-	if (presetId === CUSTOM_PRESET_ID) {
-		const baseURL = selection.baseURL ?? defaults.baseURL;
-		return {
-			preset: CUSTOM_PRESET_ID,
-			label: "Custom endpoint",
-			provider: selection.provider ?? defaults.provider,
-			api: "chat-completions",
-			baseURL,
-			model: selection.model ?? defaults.model,
-			modelLabel: selection.model ?? defaults.model,
-			contextTokens: smallestContext(defaults.contextTokens, selection.contextTokens),
-			headers: {},
-			sessionHeader: sessionHeaderFor(undefined, baseURL),
-			authStyle: "x-api-key",
-			oauthProvider: null,
-		};
-	}
-
 	const preset = presetId === DEFAULT_PRESET_ID ? undefined : getLlmPreset(presetId);
 	if (!preset) {
 		return {
@@ -376,8 +349,6 @@ export function resolveModelSelection(selection: LlmModelSelection, defaults: Ll
 	return resolveLlmSelection(
 		{
 			preset: selection.preset,
-			provider: null,
-			baseURL: null,
 			model: selection.model,
 			contextTokens: selection.contextTokens ?? null,
 		},

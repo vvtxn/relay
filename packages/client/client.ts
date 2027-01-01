@@ -29,7 +29,6 @@ import type {
 	SetConnectionResponse,
 	SettingsResponse,
 	StatusResponse,
-	UpdateSettingsRequest,
 	UploadAttachmentResponse,
 	UsageResponse,
 	WorkspaceResponse,
@@ -97,16 +96,6 @@ export class RelayClient {
 
 	async getSettings(): Promise<SettingsResponse> {
 		return await this.get("/api/settings");
-	}
-
-	/** Set or (with null) clear the caller's LLM API key. */
-	async setApiKey(apiKey: string | null): Promise<StatusResponse> {
-		return await this.updateSettings({ apiKey });
-	}
-
-	/** Save the caller's LLM selection and/or API key. Omitted fields are kept. */
-	async updateSettings(settings: UpdateSettingsRequest): Promise<StatusResponse> {
-		return await this.put("/api/settings", settings);
 	}
 
 	/** Models offered by one preset; the server fills the list from the catalog. */

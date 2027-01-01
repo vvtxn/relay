@@ -198,7 +198,6 @@ export {
 // Provider presets + per-user LLM selection (browser-pure)
 export {
 	availableLlmPresets,
-	CUSTOM_PRESET_ID,
 	DEFAULT_PRESET_ID,
 	defaultPreset,
 	getLlmPreset,

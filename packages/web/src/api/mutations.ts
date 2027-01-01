@@ -1,4 +1,4 @@
-import type { AttachmentRef, LlmModelSelection, UpdateSettingsRequest } from "@vvtxn/client/protocol.ts";
+import type { AttachmentRef, LlmModelSelection } from "@vvtxn/client/protocol.ts";
 import { runApi } from "./runtime.ts";
 
 export const createSession = (cwd: string, options?: { forceNew?: boolean }) =>
@@ -10,9 +10,6 @@ export const registerWorkspace = (cwd: string) => runApi((api) => api.registerWo
 
 /** Hide a workspace registration (its sessions are kept). */
 export const unregisterWorkspace = (cwd: string) => runApi((api) => api.unregisterWorkspace(cwd));
-
-/** Save the caller's LLM selection and/or API key. Omitted fields are kept. */
-export const updateSettings = (settings: UpdateSettingsRequest) => runApi((api) => api.updateSettings(settings));
 
 /** Begin a subscription sign-in; returns the provider URL. */
 export const startOAuth = (provider: string) => runApi((api) => api.startOAuth(provider));

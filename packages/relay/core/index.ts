@@ -70,7 +70,6 @@ export {
 export { FileUserSettingsStore } from "./auth/settings-file.ts";
 export {
 	DEFAULT_PRESET_ID,
-	CUSTOM_PRESET_ID,
 	availableLlmPresets,
 	defaultPreset,
 	getLlmPreset,

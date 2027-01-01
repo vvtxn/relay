@@ -89,12 +89,10 @@ export interface SettingsResponse {
 	defaults: LlmDefaults;
 	/** The concrete provider/model/context the next default run will use. */
 	effective: EffectiveLlm;
-	/** Presets this server offers, including `default` and optionally `custom`. */
+	/** Presets this server offers, including the server `default`. */
 	presets: LlmPreset[];
 	/** Connected subscription/API-key credentials, one per preset. */
 	connections: ConnectionStatus[];
-	/** Whether a custom base URL may be configured. */
-	canCustom: boolean;
 }
 
 /** One stored credential, without the secret. */
@@ -138,19 +136,6 @@ export interface SetConnectionRequest {
 export interface SetConnectionResponse {
 	status: "connected";
 	preset: string;
-}
-
-/**
- * Update the caller's LLM selection. Omitted fields are preserved; `apiKey`
- * missing keeps the key, `null` clears it.
- */
-export interface UpdateSettingsRequest {
-	apiKey?: string | null;
-	preset?: string;
-	provider?: ProviderKind | null;
-	baseURL?: string | null;
-	model?: string | null;
-	contextTokens?: number | null;
 }
 
 /** Model picker options for one preset. */

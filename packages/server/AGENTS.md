@@ -33,11 +33,11 @@ server/
 ├── artifacts.ts     # Upload + artifact streaming routes
 ├── artifact-store.ts # Upload/artifact storage paths, vision image loading
 ├── workspace.ts     # /api/workspace(s) routes
-├── llm.ts           # selection resolution, provider construction, custom-URL validation
+├── llm.ts           # selection resolution, provider construction, model validation
 ├── models.ts        # GET /api/models (cached live catalog + curated fallback)
 ├── oauth.ts         # Claude/ChatGPT PKCE flows, token exchange/refresh, Codex loopback
 ├── oauth-routes.ts  # /api/oauth/* and /api/connections/* handlers
-└── settings.ts      # Per-user default selection, credential status, settings routes
+└── settings.ts      # Per-user default selection, credential status, settings route
 ```
 
 ## Key Concepts
@@ -168,10 +168,9 @@ origin check. It passes `RequestServices = ServerServices & { user }` to handler
 ### LLM selection
 
 `LLM_PROVIDER`/`LLM_BASE_URL`/`LLM_MODEL` are server-wide defaults ("Server default"). Each user stores a default
-selection (`llm_preset`, `llm_model`, optional custom provider/base URL/context) plus per-preset credentials. Presets
-live in `@vvtxn/relay/core/llm-presets.ts` (browser-pure): **OpenCode Go** (API key), **Claude** (OAuth subscription),
-**ChatGPT** (OAuth subscription, Responses wire format), and `custom`. Adding a provider is a preset entry, not a new
-code path.
+selection (`llm_preset`, `llm_model`, `llm_context_tokens`) plus per-preset credentials. Presets live in
+`@vvtxn/relay/core/llm-presets.ts` (browser-pure): **OpenCode Go** (API key), **Claude** (OAuth subscription), and
+**ChatGPT** (OAuth subscription, Responses wire format). Adding a provider is a preset entry, not a new code path.
 
 Credentials are per preset, not a single global key: `UserSettingsStore.getCredential(userId, preset)` returns an API
 key or OAuth tokens (encrypted at rest, owner-bound AES-GCM). The settings store keeps them in local files by default
@@ -186,10 +185,10 @@ the default when the current default has no credential; disconnecting the defaul
 preset so runs are not blocked by a stale selection. `DELETE /api/oauth/:provider/pending` abandons a pending sign-in
 and closes the ChatGPT loopback listener.
 
-Selections are validated on save (`PUT /api/settings`): model ids must be well-formed for every preset and, for
-plan-scoped presets (`allowAnyModel: false`, today OpenCode Go), must come from the preset's curated list. Custom
-endpoints additionally require provider, https base URL (http only for local loopback), and a model id; a stored custom
-selection stops resolving when `RELAY_LLM_ALLOW_CUSTOM` is off and falls back to the server default.
+Model ids are validated before a thread override is accepted: they must be well-formed and, for plan-scoped presets
+(`allowAnyModel: false`, today OpenCode Go), come from the preset's curated list. There is no settings endpoint for
+changing the account default; the first connected preset (and its first model) becomes the default, and disconnecting
+falls back to another connected preset.
 
 `createRunLlm` (`llm.ts`) resolves the selection and builds the provider per run (Anthropic `x-api-key` vs. OAuth
 `Authorization: Bearer`, OpenAI chat-completions vs. Responses). `RunManager` resolves the thread's sticky model from
@@ -228,7 +227,6 @@ winner or retries on another free port. The server never chooses a random port i
 | `/api/config`                | GET    | Effective model + context window                      |
 | `/api/usage`                 | GET    | Recorded token usage per preset/model and day         |
 | `/api/settings`              | GET    | Per-user default selection + connection status        |
-| `/api/settings`              | PUT    | Save the caller's default provider/model/key          |
 | `/api/models`                | GET    | Model picker options (all connections, or `?preset=`) |
 | `/api/oauth/:provider/start` | GET    | Begin Claude/ChatGPT subscription sign-in             |
 | `/api/oauth/:provider/complete` | POST | Finish Claude's paste flow                          |
@@ -276,7 +274,6 @@ summary (lifecycle state + backing box) when boxes are enabled, and lifecycle tr
   defaults to
   `https://api.anthropic.com/v1` (OpenAI keeps `https://openrouter.ai/api/v1`). These are the "Server default"
   selection; users can override provider/model in Settings.
-- `RELAY_LLM_ALLOW_CUSTOM=1` enables user-supplied base URLs (SSRF surface; defaults to on for this single-user server).
 - Env profile: `RELAY_ENV=dev|prod` (default: the build) selects which `.env.<profile>` the launchers load; the server
   itself only reads the resulting process environment. Startup prints `Environment: <profile>`.
 - Local database: `RELAY_DB_PATH` (default `RELAY_DATA_DIR/relay.db`).

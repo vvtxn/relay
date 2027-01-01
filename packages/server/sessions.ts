@@ -268,9 +268,7 @@ export function handleSendMessage(
 			const effective = override ?? sticky;
 			const resolved = resolveSelection(services.config, {
 				...stored.settings,
-				...(effective
-					? { preset: effective.preset, model: effective.model, provider: null, baseURL: null }
-					: {}),
+				...(effective ? { preset: effective.preset, model: effective.model } : {}),
 			});
 			return error(400, `No credential configured for ${resolved.label}. Connect it in Settings.`);
 		}

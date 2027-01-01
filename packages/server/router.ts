@@ -55,7 +55,7 @@ import {
 	handleValidateWorkspace,
 	handleWorkspace,
 } from "./workspace.ts";
-import { handleGetSettings, handleUpdateSettings } from "./settings.ts";
+import { handleGetSettings } from "./settings.ts";
 import {
 	handleOAuthCancel,
 	handleOAuthComplete,
@@ -259,11 +259,6 @@ export function createAppLayer(services: ServerServices) {
 			// Settings
 			yield* router.add("GET", "/api/config", respond(authenticated(services, (rs) => handleConfig(rs))));
 			yield* router.add("GET", "/api/settings", respond(authenticated(services, (rs) => handleGetSettings(rs))));
-			yield* router.add(
-				"PUT",
-				"/api/settings",
-				respond(authenticated(services, (rs) => withRequest((request) => handleUpdateSettings(rs, request)))),
-			);
 			yield* router.add(
 				"GET",
 				"/api/models",

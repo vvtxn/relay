@@ -53,7 +53,7 @@ export function SessionPage() {
 
 	onCleanup(stopStream);
 
-	const goToSettings = (section?: "connections" | "model" | "usage") => {
+	const goToSettings = (section?: "connections" | "usage") => {
 		void navigate({
 			to: "/s/$sessionId/settings",
 			params: { sessionId: sessionId() },

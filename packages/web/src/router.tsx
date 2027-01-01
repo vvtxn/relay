@@ -15,7 +15,6 @@ import { decodeWorkspaceToken } from "@vvtxn/relay/core/workspace-token.ts";
 import { queryClient } from "#/api/query-client.ts";
 import {
 	configQuery,
-	modelCatalogQuery,
 	sessionQuery,
 	sessionsQuery,
 	settingsQuery,
@@ -79,21 +78,17 @@ async function ensureConfigured(href: string): Promise<void> {
 }
 
 /**
- * Warm every query the settings panel reads (per-user settings and the Models
- * tab's catalog) before either settings route commits, so the panel never
- * suspends into its fallback on navigation.
+ * Warm every query the settings panel reads before either settings route
+ * commits, so the panel never suspends into its fallback on navigation.
  */
 async function warmSettingsRoute(): Promise<void> {
-	await Promise.allSettled([
-		queryClient.ensureQueryData(settingsQuery),
-		queryClient.ensureQueryData(modelCatalogQuery),
-	]);
+	await queryClient.ensureQueryData(settingsQuery);
 }
 
 /** `?section=` deep-links a settings tab (the sidebar footer's Usage row). */
 function validateSettingsSearch(search: Record<string, unknown>): { section?: SettingsSectionId } {
 	const section = search.section;
-	return section === "connections" || section === "model" || section === "usage" ? { section } : {};
+	return section === "connections" || section === "usage" ? { section } : {};
 }
 
 /** Root view: every workspace, plus a way back into the last chat. */

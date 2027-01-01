@@ -1,20 +1,13 @@
-import { createEffect, createSignal, For, Show, Suspense, type Component } from "solid-js";
+import { createSignal, For, Show, Suspense, type Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/solid-router";
-import { useMutation, useQuery } from "@tanstack/solid-query";
-import type { LlmPreset, SettingsResponse, UpdateSettingsRequest, UsageDay } from "@vvtxn/client/protocol.ts";
-import { CUSTOM_PRESET_ID, DEFAULT_PRESET_ID } from "@vvtxn/relay/core/llm-presets.ts";
-import { modelCatalogQuery, settingsQuery, usageQuery } from "#/api/queries.ts";
-import { updateSettings } from "#/api/mutations.ts";
-import { useInvalidateSettings } from "#/api/settings.ts";
-import { CustomEndpointCard } from "#/components/CustomEndpointCard.tsx";
+import { useQuery } from "@tanstack/solid-query";
+import type { LlmPreset, UsageDay } from "@vvtxn/client/protocol.ts";
+import { settingsQuery, usageQuery } from "#/api/queries.ts";
 import { ProviderConnections } from "#/components/ProviderConnections.tsx";
 import { formatExactTime, formatRelativeTime, formatTokens } from "#/state/format.ts";
 
-export type SettingsSectionId = "connections" | "model" | "usage";
-
-const CUSTOM_PRESET = CUSTOM_PRESET_ID;
-const DEFAULT_PRESET = DEFAULT_PRESET_ID;
+export type SettingsSectionId = "connections" | "usage";
 
 function modelLabel(preset: LlmPreset | undefined, modelId: string): string {
 	return preset?.models.find((model) => model.id === modelId)?.label ?? modelId;
@@ -49,13 +42,6 @@ const ConnectionsIcon: Component = () => (
 		<path d="M6.5 9.5 9.5 6.5" />
 		<path d="M7 5.2 8.4 3.8a2.6 2.6 0 0 1 3.7 3.7L10.7 8.9" />
 		<path d="M9 10.8 7.6 12.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.1" />
-	</svg>
-);
-
-const ModelIcon: Component = () => (
-	<svg {...iconProps} class="settings-icon">
-		<path d="M7.4 2.4 8.5 5.5l3.1 1.1-3.1 1.1-1.1 3.1-1.1-3.1-3.1-1.1 3.1-1.1Z" />
-		<path d="M12.2 9.8l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6Z" />
 	</svg>
 );
 
@@ -122,175 +108,6 @@ function ConnectionsSection() {
 		</section>
 	);
 }
-
-/* ------------------------------------------------------------------ */
-/* Model · default model + custom endpoint                             */
-/* ------------------------------------------------------------------ */
-
-function ModelSection() {
-	const settings = useQuery(() => settingsQuery);
-	const catalog = useQuery(() => modelCatalogQuery);
-	const invalidate = useInvalidateSettings();
-
-	const [preset, setPreset] = createSignal(DEFAULT_PRESET);
-	const [model, setModel] = createSignal("");
-	const [status, setStatus] = createSignal("");
-	const [error, setError] = createSignal("");
-
-	let hydrated: SettingsResponse | undefined;
-	createEffect(() => {
-		const data = settings.data;
-		if (!data || data === hydrated) return;
-		hydrated = data;
-		if (data.llm.preset !== DEFAULT_PRESET && data.llm.preset !== CUSTOM_PRESET) {
-			setPreset(data.llm.preset);
-			setModel(data.llm.model ?? "");
-		} else if (data.llm.preset === CUSTOM_PRESET) {
-			setPreset(CUSTOM_PRESET);
-			setModel("");
-		} else {
-			setPreset(DEFAULT_PRESET);
-			setModel("");
-		}
-	});
-
-	const save = useMutation(() => ({
-		mutationFn: (request: UpdateSettingsRequest) => updateSettings(request),
-		onSuccess: async () => {
-			setStatus("Saved.");
-			setError("");
-			await invalidate();
-		},
-		onError: (cause) => {
-			setStatus("");
-			setError(errorMessage(cause));
-		},
-	}));
-
-	/** Groups of models offered by connected subscriptions. */
-	const modelGroups = () => {
-		const groups = catalog.data?.groups ?? [];
-		if (groups.length > 0) return groups;
-		const connected = new Set((settings.data?.connections ?? []).map((connection) => connection.preset));
-		return (settings.data?.presets ?? [])
-			.filter((item) => connected.has(item.id))
-			.map((item) => ({
-				preset: item.id,
-				label: item.label,
-				models: [...item.models],
-				source: "curated",
-			}));
-	};
-
-	const effectiveLabel = () => {
-		const effective = settings.data?.effective;
-		if (!effective) return "";
-		const found = settings.data?.presets.find((item) => item.id === effective.preset);
-		return `${effective.label} · ${modelLabel(found, effective.model)}`;
-	};
-
-	function saveDefaultModel(): void {
-		const selected = preset();
-		if (selected === DEFAULT_PRESET) {
-			save.mutate({ preset: DEFAULT_PRESET });
-			return;
-		}
-		if (selected === CUSTOM_PRESET) {
-			// The endpoint fields live in the advanced section; keep the stored
-			// custom configuration as the default.
-			save.mutate({ preset: CUSTOM_PRESET });
-			return;
-		}
-		const option = modelGroups()
-			.find((group) => group.preset === selected)
-			?.models.find((entry) => entry.id === model());
-		save.mutate({
-			preset: selected,
-			model: model(),
-			contextTokens: option?.contextTokens ?? null,
-		});
-	}
-
-	return (
-		<section class="settings-section">
-			<SectionHeader
-				icon={ModelIcon}
-				title="Model"
-				description="The model a brand-new thread starts with. Any thread's model can still be switched from the composer."
-				meta={settings.data?.effective.model}
-			/>
-			<Show when={settings.data}>
-				{(data) => (
-					<div class="settings-card">
-						<div class="settings-field">
-							<label class="settings-field-label" for="relay-default-model">
-								Model for new threads
-							</label>
-							<select
-								id="relay-default-model"
-								class="input settings-select"
-								value={`${preset()}::${model()}`}
-								onChange={(event) => {
-									const [nextPreset = DEFAULT_PRESET, nextModel = ""] =
-										event.currentTarget.value.split("::");
-									setPreset(nextPreset);
-									setModel(nextModel);
-									setStatus("");
-									setError("");
-								}}
-							>
-								<option value={`${DEFAULT_PRESET}::`}>Server default</option>
-								<Show when={data().canCustom || data().llm.preset === CUSTOM_PRESET}>
-									<option value={`${CUSTOM_PRESET}::`}>Custom endpoint</option>
-								</Show>
-								<For each={modelGroups()}>
-									{(group) => (
-										<optgroup label={group.label}>
-											<For each={group.models}>
-												{(entry) => (
-													<option value={`${group.preset}::${entry.id}`}>
-														{entry.label}
-													</option>
-												)}
-											</For>
-										</optgroup>
-									)}
-								</For>
-							</select>
-						</div>
-						<div class="settings-effective">
-							<span class="settings-effective-label">Currently</span>
-							<span class="settings-effective-value">{effectiveLabel()}</span>
-						</div>
-						<div class="settings-actions">
-							<button
-								type="button"
-								class="btn primary"
-								disabled={save.isPending}
-								onClick={saveDefaultModel}
-							>
-								{save.isPending ? "Saving…" : "Save default"}
-							</button>
-						</div>
-						<Show when={error()}>
-							<p class="settings-error">{error()}</p>
-						</Show>
-						<Show when={!error() && status()}>
-							<p class="settings-ok">{status()}</p>
-						</Show>
-					</div>
-				)}
-			</Show>
-			<Show when={settings.data?.canCustom}>
-				<CustomEndpointCard />
-			</Show>
-		</section>
-	);
-}
-
-/* ------------------------------------------------------------------ */
-/* Advanced · custom endpoint                                          */
-/* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
 /* Usage                                                               */
@@ -704,11 +521,7 @@ function UsageSection() {
 
 export function SettingsPanel(props: { onBack: () => void; initialSection?: SettingsSectionId | undefined }) {
 	const settings = useQuery(() => settingsQuery);
-	// Land on the section that has work in it: a fresh install opens settings to
-	// connect a subscription, everyone else starts on the model.
-	const [section, setSection] = createSignal<SettingsSectionId>(
-		props.initialSection ?? ((settings.data?.connections.length ?? 0) > 0 ? "model" : "connections"),
-	);
+	const [section, setSection] = createSignal<SettingsSectionId>(props.initialSection ?? "connections");
 	let body: HTMLDivElement | undefined;
 
 	const selectSection = (next: SettingsSectionId) => {
@@ -732,7 +545,6 @@ export function SettingsPanel(props: { onBack: () => void; initialSection?: Sett
 
 	const navItems: Array<{ id: SettingsSectionId; label: string; icon: Component; dot?: boolean }> = [
 		{ id: "connections", label: "Connections", icon: ConnectionsIcon, dot: connected() },
-		{ id: "model", label: "Model", icon: ModelIcon },
 		{ id: "usage", label: "Usage", icon: UsageIcon },
 	];
 
@@ -779,9 +591,6 @@ export function SettingsPanel(props: { onBack: () => void; initialSection?: Sett
 					>
 						<Show when={section() === "connections"}>
 							<ConnectionsSection />
-						</Show>
-						<Show when={section() === "model"}>
-							<ModelSection />
 						</Show>
 						<Show when={section() === "usage"}>
 							<Suspense fallback={<SectionLoading />}>

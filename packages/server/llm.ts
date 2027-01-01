@@ -2,16 +2,14 @@
  * Resolution of a user's stored LLM selection into a concrete provider.
  *
  * Presets live in `@vvtxn/relay/core/llm-presets.ts`; this module adds the
- * server-side pieces: config defaults, provider construction, and validation
- * for the one free-form field (a custom base URL).
+ * server-side pieces: config defaults, provider construction, and validation.
  */
 
 import { createProvider } from "@vvtxn/relay/api/providers/index.ts";
-import type { LLMProvider, ProviderKind } from "@vvtxn/relay/api/types.ts";
+import type { LLMProvider } from "@vvtxn/relay/api/types.ts";
 import type { LlmCredential } from "@vvtxn/relay/core/auth/settings.ts";
 import {
 	availableLlmPresets,
-	CUSTOM_PRESET_ID,
 	DEFAULT_PRESET_ID,
 	defaultPreset,
 	getLlmPreset,
@@ -24,7 +22,6 @@ import {
 	resolveModelSelection,
 } from "@vvtxn/relay/core/llm-presets.ts";
 import type { ServerConfig } from "./config.ts";
-import { isLoopbackHost } from "./config.ts";
 
 /** Server-wide fallbacks for the `default` preset. */
 export function llmDefaults(config: ServerConfig): LlmDefaults {
@@ -37,14 +34,7 @@ export function llmDefaults(config: ServerConfig): LlmDefaults {
 }
 
 export function resolveSelection(config: ServerConfig, selection: LlmSelection): ResolvedLlm {
-	// Custom selections are validated when they are saved. If custom endpoints
-	// are disabled later (or the selection moves to a server that never allowed
-	// them), fall back to the server default instead of running the stored URL.
-	const effective =
-		selection.preset === CUSTOM_PRESET_ID && !canUseCustomEndpoint(config)
-			? { ...selection, preset: DEFAULT_PRESET_ID, provider: null, baseURL: null }
-			: selection;
-	return resolveLlmSelection(effective, llmDefaults(config));
+	return resolveLlmSelection(selection, llmDefaults(config));
 }
 
 /** The provider plus the model/context a run should use. */
@@ -101,71 +91,12 @@ export function createRunLlm(config: ServerConfig, input: RunLlmInput): RunLlm {
 	};
 }
 
-/** Presets offered by the settings UI, including the server default and custom. */
+/** Presets offered by the settings UI, including the server default. */
 export function settingsPresets(config: ServerConfig): LlmPreset[] {
-	const defaults = llmDefaults(config);
-	return [
-		defaultPreset(defaults),
-		...availableLlmPresets(),
-		...(canUseCustomEndpoint(config)
-			? [
-					{
-						id: CUSTOM_PRESET_ID,
-						label: "Custom endpoint",
-						provider: defaults.provider,
-						baseURL: defaults.baseURL,
-						auth: "api-key",
-						models: [],
-						hint: "Any OpenAI-compatible chat-completions or Anthropic Messages endpoint.",
-					} satisfies LlmPreset,
-				]
-			: []),
-	];
-}
-
-/** Custom endpoints are enabled on this single-user local server. */
-export function canUseCustomEndpoint(config: ServerConfig): boolean {
-	return config.allowCustomLlm;
-}
-
-export interface CustomEndpoint {
-	provider: ProviderKind;
-	baseURL: string;
+	return [defaultPreset(llmDefaults(config)), ...availableLlmPresets()];
 }
 
 const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$/;
-
-/**
- * Returns an error message, or null when the custom endpoint is usable. A
- * model id is required — without one a run would silently substitute the
- * server-default model, which a custom endpoint does not serve.
- */
-export function validateCustomEndpoint(
-	config: ServerConfig,
-	provider: ProviderKind | null,
-	baseURL: string | null,
-	model: string | null,
-): string | null {
-	if (!canUseCustomEndpoint(config)) return "Custom endpoints are disabled on this server";
-	if (provider !== "openai" && provider !== "anthropic") return "Custom endpoint needs provider openai or anthropic";
-	if (!baseURL) return "Custom endpoint needs a base URL";
-	let url: URL;
-	try {
-		url = new URL(baseURL);
-	} catch {
-		return "Base URL must be an absolute URL";
-	}
-	const loopback = isLoopbackHost(url.hostname);
-	// Plain http is a local convenience: it is accepted only for loopback hosts.
-	const allowHttp = loopback;
-	if (url.protocol !== "https:" && !(url.protocol === "http:" && allowHttp)) {
-		return "Base URL must use https (http is only allowed for local loopback hosts)";
-	}
-	if (url.username || url.password) return "Base URL must not include credentials";
-	if (url.search || url.hash) return "Base URL must not include a query string or fragment";
-	if (url.pathname.length > 200) return "Base URL path is too long";
-	return validateModelId(model);
-}
 
 /** Validates a model id from any preset. */
 export function validateModelId(model: string | null): string | null {
@@ -191,8 +122,8 @@ export function validatePresetModel(preset: LlmPreset, model: string | null): st
 	return null;
 }
 
-/** Looks up preset metadata, including the server-default and custom pseudo-presets. */
+/** Looks up preset metadata, including the server-default pseudo-preset. */
 export function presetInfo(config: ServerConfig, presetId: string): LlmPreset | undefined {
-	if (presetId === CUSTOM_PRESET_ID) return settingsPresets(config).find((preset) => preset.id === CUSTOM_PRESET_ID);
+	if (presetId === DEFAULT_PRESET_ID) return defaultPreset(llmDefaults(config));
 	return getLlmPreset(presetId);
 }

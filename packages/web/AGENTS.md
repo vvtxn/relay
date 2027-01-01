@@ -42,12 +42,11 @@ web/
     │   ├── OverviewPage.tsx # Root command hub: hero composer, continue card + recent threads, workspace cards
     │   ├── WorkspacePage.tsx# One workspace's threads; new chat; missing/unknown states
     │   ├── SessionPage.tsx# Hydrates session, starts stream, composes the shell
-    │   └── SettingsPage.tsx # Connections + model (incl. custom endpoint) + usage; overlay and standalone
+    │   └── SettingsPage.tsx # Connections + usage; overlay and standalone
     └── components/
         ├── AppShell.tsx        # Shared sidebar + main-pane frame for all pages
         ├── Sidebar.tsx         # Workspace switcher, session list, new chat, footer (status/usage/settings/theme)
         ├── ProviderConnections.tsx # Provider cards + OAuth/API-key flows, shared by onboarding and Settings
-        ├── CustomEndpointCard.tsx  # Custom OpenAI/Anthropic endpoint form, shared by onboarding and Settings
         ├── ChatView.tsx        # Message list + in-flight draft + auto-scroll
         ├── MessageView.tsx     # Turn with an `info` (user) or `brand` (agent) left border, tool panel below
         ├── Markdown.tsx        # markdown-it token stream → Solid vnodes (no innerHTML)
@@ -137,9 +136,8 @@ the last provider in Settings sends the tab back to onboarding. Fetch failures f
 connectivity errors.
 
 `pages/OnboardingPage.tsx` is a full-screen flow outside `AppShell`: **Welcome → Connect → Ready**. `Connect` reuses
-`ProviderConnections` (subscription OAuth/paste flows and API-key cards) plus `CustomEndpointCard` under a disclosure;
-a successful connection auto-advances to `Ready`, which shows the effective default model and an **Open Relay** action
-(or, for `?from=cli`, the "return to your terminal" message). Steps replace the single onboarding history entry — the
+`ProviderConnections` (subscription OAuth/paste flows and API-key cards); a successful connection auto-advances to
+`Ready`, which shows an **Open Relay** action (or, for `?from=cli`, the "return to your terminal" message). Steps replace the single onboarding history entry — the
 in-page Back button moves steps, browser Back never re-enters an old step — and the completion navigation replaces
 history to `next` or `/`. The CLI's `ensureApiKey` opens `/onboarding?from=cli` and still resumes the TUI as soon as the
 credential is saved.
@@ -159,13 +157,11 @@ stay enabled. The TUI renders with the terminal's configured font; the README re
 
 ### Settings (`/s/:sessionId/settings` and `/settings`)
 
-`pages/SettingsPage.tsx` renders one `SettingsPanel` with three nav sections: **Connections** (provider cards),
-**Model** (default model plus the custom-endpoint card, shown only when custom base URLs are allowed), and **Usage**.
-A fresh install with no connections opens on Connections; everyone else starts on Model. Both settings routes accept
-`?section=connections|model|usage` to deep-link a tab (the sidebar footer's rows use it). Sections are
-self-contained components that read the shared TanStack queries. Both settings route loaders — and the sidebar footer's
-hover/focus — warm settings and model-catalog queries, so the panel paints without its Suspense fallback; that fallback
-is a progress bar rather than a text placeholder.
+`pages/SettingsPage.tsx` renders one `SettingsPanel` with two nav sections: **Connections** (provider cards) and
+**Usage**. Both settings routes accept `?section=connections|usage` to deep-link a tab (the sidebar footer's rows use
+it). Sections are self-contained components that read the shared TanStack queries. Both settings route loaders — and
+the sidebar footer's hover/focus — warm the settings query, so the panel paints without its Suspense fallback; that
+fallback is a progress bar rather than a text placeholder.
 
 Appearance is no longer a settings section: the sidebar footer (AmpCode-style) carries a connection-status row
 (dot + count + version, opens Connections), a Usage row (recorded token total, opens Usage), a Settings row, and a
@@ -177,15 +173,11 @@ subscription OAuth (`GET /api/oauth/:provider/start`). Claude uses a paste flow 
 submitted to `/api/oauth/claude/complete`); ChatGPT uses the Codex loopback redirect on `localhost:1455`, and the page
 polls settings until the credential appears. Cancelling a pending sign-in calls `DELETE /api/oauth/:provider/pending`
 so the server's loopback listener closes instead of holding the port until its timeout.
-`PUT/DELETE /api/connections/:preset` manage API-key presets without
-touching the default selection. Credentials are encrypted server-side per user; the settings payload exposes only
-`connections: { preset, kind, hint, expiresAt, accountId }[]` and never the secret. The cards and OAuth/key state live
-in `components/ProviderConnections.tsx` and the custom endpoint form in `components/CustomEndpointCard.tsx`, shared by
-Settings and onboarding.
-
-The default-model section reads `GET /api/models` (no preset), which returns one group per connected subscription.
-Saving writes the preset/model/context through `PUT /api/settings`. The form re-hydrates only when the saved payload
-actually changes, so background refetches never clobber unsaved edits.
+`PUT/DELETE /api/connections/:preset` manage API-key presets. Credentials are encrypted server-side per user; the
+settings payload exposes only `connections: { preset, kind, hint, expiresAt, accountId }[]` and never the secret. The
+cards and OAuth/key state live in `components/ProviderConnections.tsx`, shared by Settings and onboarding. There is no
+account-default picker: the server adopts the first connected provider and its first model (falling back on disconnect),
+and per-thread choices happen in the composer's model selector.
 
 In-app entry point (the sidebar footer's Settings row) opens the **nested overlay** `/s/:sessionId/settings`: the chat stays
 mounted and its stream connected behind it, so opening/closing settings is instant and nothing is lost. The standalone

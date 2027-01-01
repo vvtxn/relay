@@ -1,26 +1,20 @@
 import { Effect, Semaphore } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
-import type { ProviderKind } from "#/api/types.ts";
 import type { DatabaseClient } from "../database.ts";
 import { sqlEffect } from "../database.ts";
 import { type StoreError, storeEffect } from "../effect.ts";
 import { DEFAULT_PRESET_ID } from "../llm-presets.ts";
 import { type SecretCipher, userSettingsAad } from "./secret.ts";
 
-/** The per-user LLM selection. Provider-independent: presets imply a provider
- * and base URL, while `custom` stores them explicitly. */
+/** The per-user LLM selection. Presets imply their provider and base URL. */
 export interface UserLlmSettings {
 	preset: string;
-	provider: ProviderKind | null;
-	baseURL: string | null;
 	model: string | null;
 	contextTokens: number | null;
 }
 
 export const DEFAULT_USER_LLM_SETTINGS: UserLlmSettings = {
 	preset: DEFAULT_PRESET_ID,
-	provider: null,
-	baseURL: null,
 	model: null,
 	contextTokens: null,
 };
@@ -107,8 +101,6 @@ export interface UserLlmStatus {
 /** Fields accepted by {@link UserSettingsStore.setLlm}. Omitted fields are preserved. */
 export interface UserLlmPatch {
 	preset: string;
-	provider?: ProviderKind | null;
-	baseURL?: string | null;
 	model?: string | null;
 	contextTokens?: number | null;
 	/**
@@ -174,19 +166,22 @@ export function effectiveKeyPreset(keyPreset: string | null): string {
 	return keyPreset ?? DEFAULT_PRESET_ID;
 }
 
-function parseProvider(value: unknown): ProviderKind | null {
-	return value === "openai" || value === "anthropic" ? value : null;
+/** Retired preset ids are treated as unset when reading legacy stored settings. */
+export function normalizeStoredPreset(preset: string | null | undefined): string {
+	return !preset || preset === "custom" ? DEFAULT_PRESET_ID : preset;
 }
 
 function parseSettingsRow(row: Record<string, unknown> | undefined): UserLlmSettings {
 	if (!row) return { ...DEFAULT_USER_LLM_SETTINGS };
+	const rawPreset = typeof row.llm_preset === "string" && row.llm_preset ? row.llm_preset : DEFAULT_PRESET_ID;
+	const legacyCustom = rawPreset === "custom";
 	return {
-		preset: typeof row.llm_preset === "string" && row.llm_preset ? row.llm_preset : DEFAULT_PRESET_ID,
-		provider: parseProvider(row.llm_provider),
-		baseURL: typeof row.llm_base_url === "string" && row.llm_base_url ? row.llm_base_url : null,
-		model: typeof row.llm_model === "string" && row.llm_model ? row.llm_model : null,
+		preset: normalizeStoredPreset(rawPreset),
+		model: legacyCustom ? null : typeof row.llm_model === "string" && row.llm_model ? row.llm_model : null,
 		contextTokens:
-			typeof row.llm_context_tokens === "number" && row.llm_context_tokens > 0 ? row.llm_context_tokens : null,
+			legacyCustom || typeof row.llm_context_tokens !== "number" || row.llm_context_tokens <= 0
+				? null
+				: row.llm_context_tokens,
 	};
 }
 
@@ -242,6 +237,7 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 	}
 
 	getCredential(userId: string, preset: string): Effect.Effect<LlmCredential | null, StoreError> {
+		if (preset === "custom") return Effect.succeed(null);
 		const cipher = this.cipher;
 		return sqlEffect(this.client, (sql) =>
 			Effect.gen(function* () {
@@ -281,13 +277,13 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 			Effect.gen(function* () {
 				const row = yield* readRow(sql, userId);
 				const credentials = parseCredentialMap(row?.llm_credentials);
-				const statuses = Object.entries(credentials).map(([preset, record]) =>
-					credentialStatusFrom(preset, record),
-				);
+				const statuses = Object.entries(credentials)
+					.filter(([preset]) => preset !== "custom")
+					.map(([preset, record]) => credentialStatusFrom(preset, record));
 				const legacy = asString(row?.llm_api_key);
 				if (legacy) {
 					const preset = effectiveKeyPreset(asString(row?.llm_key_preset));
-					if (!credentials[preset]) {
+					if (preset !== "custom" && !credentials[preset]) {
 						statuses.push({
 							preset,
 							kind: "api-key",
@@ -340,18 +336,16 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 
 					const settings: UserLlmSettings = {
 						preset: patch.preset,
-						provider: patch.provider !== undefined ? patch.provider : current.provider,
-						baseURL: patch.baseURL !== undefined ? patch.baseURL : current.baseURL,
 						model: patch.model !== undefined ? patch.model : current.model,
 						contextTokens: patch.contextTokens !== undefined ? patch.contextTokens : current.contextTokens,
 					};
 
 					yield* sql`INSERT INTO user_settings (
-							user_id, llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
+							user_id, llm_api_key, llm_api_key_hint, llm_preset,
 							llm_model, llm_context_tokens, llm_key_preset, llm_credentials, updated_at
 						) VALUES (
-							${userId}, ${encrypted}, ${hint}, ${settings.preset}, ${settings.provider},
-							${settings.baseURL}, ${settings.model}, ${settings.contextTokens}, ${keyPreset},
+							${userId}, ${encrypted}, ${hint}, ${settings.preset},
+							${settings.model}, ${settings.contextTokens}, ${keyPreset},
 							${Object.keys(credentials).length > 0 ? JSON.stringify(credentials) : null},
 							${new Date().toISOString()}
 						)
@@ -359,8 +353,6 @@ export class DatabaseUserSettingsStore implements UserSettingsStore {
 							llm_api_key = excluded.llm_api_key,
 							llm_api_key_hint = excluded.llm_api_key_hint,
 							llm_preset = excluded.llm_preset,
-							llm_provider = excluded.llm_provider,
-							llm_base_url = excluded.llm_base_url,
 							llm_model = excluded.llm_model,
 							llm_context_tokens = excluded.llm_context_tokens,
 							llm_key_preset = excluded.llm_key_preset,
@@ -376,7 +368,7 @@ type SettingsRow = Record<string, unknown>;
 
 /** The caller's settings row, if they have one. */
 function readRow(sql: DatabaseClient, userId: string): Effect.Effect<SettingsRow | undefined, SqlError> {
-	return sql`SELECT llm_api_key, llm_api_key_hint, llm_preset, llm_provider, llm_base_url,
+	return sql`SELECT llm_api_key, llm_api_key_hint, llm_preset,
 			llm_model, llm_context_tokens, llm_key_preset, llm_credentials
 		FROM user_settings WHERE user_id = ${userId}`.pipe(Effect.map((rows) => rows[0]));
 }

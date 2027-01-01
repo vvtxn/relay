@@ -200,8 +200,6 @@ const runsLayer = Layer.effect(
 				const selection = override
 					? {
 							preset: override.preset,
-							provider: null,
-							baseURL: null,
 							model: override.model,
 							contextTokens: override.contextTokens ?? null,
 						}

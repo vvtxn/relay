@@ -19,7 +19,7 @@ export function AppShell(props: {
 	activeSessionId: string | null;
 	activeWorkspace: string | null;
 	inert?: boolean;
-	onOpenSettings: (section?: "connections" | "model" | "usage") => void;
+	onOpenSettings: (section?: "connections" | "usage") => void;
 	children: JSX.Element;
 }) {
 	return (

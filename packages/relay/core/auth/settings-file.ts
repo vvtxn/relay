@@ -9,7 +9,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Effect } from "effect";
-import type { ProviderKind } from "#/api/types.ts";
 import { storeEffect, type StoreError } from "../effect.ts";
 import { DEFAULT_PRESET_ID } from "../llm-presets.ts";
 import { isEnoent, type SecretCipher, userSettingsAad } from "./secret.ts";
@@ -19,6 +18,7 @@ import {
 	createKeyedSerializer,
 	credentialStatusFrom,
 	effectiveKeyPreset,
+	normalizeStoredPreset,
 	parseCredentialPayload,
 	parseCredentialRecords,
 	type CredentialStatus,
@@ -41,8 +41,6 @@ export interface FileUserSettingsStoreOptions {
 /** The selection as persisted; every field is optional so old files upgrade. */
 interface StoredLlm {
 	preset?: string;
-	provider?: string;
-	baseURL?: string;
 	model?: string;
 	contextTokens?: number;
 }
@@ -151,12 +149,12 @@ export class FileUserSettingsStore implements UserSettingsStore {
 			await this.dirReady;
 			const stored = await this.read(userId);
 			const credentials = stored?.credentials ?? {};
-			const statuses = Object.entries(credentials).map(([preset, record]) =>
-				credentialStatusFrom(preset, record),
-			);
+			const statuses = Object.entries(credentials)
+				.filter(([preset]) => preset !== "custom")
+				.map(([preset, record]) => credentialStatusFrom(preset, record));
 			if (stored?.apiKey) {
 				const preset = effectiveKeyPreset(stored.keyPreset ?? null);
-				if (!credentials[preset]) {
+				if (preset !== "custom" && !credentials[preset]) {
 					statuses.push({
 						preset,
 						kind: "api-key",
@@ -201,8 +199,6 @@ export class FileUserSettingsStore implements UserSettingsStore {
 
 				const settings: UserLlmSettings = {
 					preset: patch.preset,
-					provider: patch.provider !== undefined ? patch.provider : current.provider,
-					baseURL: patch.baseURL !== undefined ? patch.baseURL : current.baseURL,
 					model: patch.model !== undefined ? patch.model : current.model,
 					contextTokens: patch.contextTokens !== undefined ? patch.contextTokens : current.contextTokens,
 				};
@@ -214,8 +210,6 @@ export class FileUserSettingsStore implements UserSettingsStore {
 					...(Object.keys(credentials).length > 0 ? { credentials } : {}),
 					llm: {
 						preset: settings.preset,
-						...(settings.provider ? { provider: settings.provider } : {}),
-						...(settings.baseURL ? { baseURL: settings.baseURL } : {}),
 						...(settings.model ? { model: settings.model } : {}),
 						...(settings.contextTokens ? { contextTokens: settings.contextTokens } : {}),
 					},
@@ -231,6 +225,7 @@ export class FileUserSettingsStore implements UserSettingsStore {
 		stored: StoredSettings | null,
 		preset: string,
 	): Promise<LlmCredential | null> {
+		if (preset === "custom") return null;
 		const record = stored?.credentials?.[preset];
 		if (record) {
 			const raw = await this.cipher.decrypt(record.secret, userSettingsAad(userId));
@@ -306,13 +301,12 @@ export class FileUserSettingsStore implements UserSettingsStore {
 }
 
 function parseStoredLlm(llm: StoredLlm | undefined): UserLlmSettings {
-	const provider: ProviderKind | null =
-		llm?.provider === "openai" || llm?.provider === "anthropic" ? llm.provider : null;
+	const rawPreset = typeof llm?.preset === "string" && llm.preset ? llm.preset : DEFAULT_PRESET_ID;
+	const legacyCustom = rawPreset === "custom";
 	return {
-		preset: typeof llm?.preset === "string" && llm.preset ? llm.preset : DEFAULT_PRESET_ID,
-		provider,
-		baseURL: typeof llm?.baseURL === "string" && llm.baseURL ? llm.baseURL : null,
-		model: typeof llm?.model === "string" && llm.model ? llm.model : null,
-		contextTokens: typeof llm?.contextTokens === "number" && llm.contextTokens > 0 ? llm.contextTokens : null,
+		preset: normalizeStoredPreset(rawPreset),
+		model: legacyCustom || typeof llm?.model !== "string" || !llm.model ? null : llm.model,
+		contextTokens:
+			legacyCustom || typeof llm?.contextTokens !== "number" || llm.contextTokens <= 0 ? null : llm.contextTokens,
 	};
 }
